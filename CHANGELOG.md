@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 1.25.0 - 2026-11-29
+
+### Fixes
+
+- Read a lookup answer without company or abuse ([`2eebefd`](https://github.com/internetdata/sdk-erlang/commit/2eebefdd583bde752dd6cc5378ee1d841d933df3))
+- README: what a lookup without a key answers ([`198fe87`](https://github.com/internetdata/sdk-erlang/commit/198fe87444299e305ea98be451195aa282634da8))
+
 ## 1.24.0 - 2026-11-28
 
 ### Features
