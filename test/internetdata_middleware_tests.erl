@@ -8,6 +8,9 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
+%% The logger handler callback of `the_default_error_log_goes_to_the_logger_test'.
+-export([log/2]).
+
 -define(PUBLIC_IP, <<"45.83.91.1">>).
 
 %%% ---------------------------------------------------------------- the corpus
@@ -36,6 +39,108 @@ assert_condition(#{<<"condition">> := Condition, <<"expect">> := Expect, <<"why"
     ?assertEqual({min(length(Missing), 1), Why}, {length(Reported), Why}),
     [?assertNotEqual({M, nomatch}, {M, binary:match(hd(Reported), M)}) || M <- Missing],
     internetdata_stub:stop(Stub).
+
+%% A capped answer is a failed lookup, so the request fails open with nothing attached, or is
+%% refused under `fail_closed', and the failure is logged at error level, naming `quota_exceeded',
+%% once however many requests fail open.
+a_capped_lookup_fails_open_with_nothing_attached_and_closed_when_asked_test() ->
+    #{<<"body">> := Body, <<"expect">> := Expect} = corpus(<<"capped">>),
+    ?assertEqual(false, maps:get(<<"attached">>, Expect)),
+    ?assertEqual({<<"next">>, <<"refuse">>},
+                 {maps:get(<<"failOpen">>, Expect), maps:get(<<"failClosed">>, Expect)}),
+    Ip = maps:get(<<"ip">>, Body),
+    Stub = internetdata_stub:start(#{Ip => #{body => Body}}),
+    Condition = #{is_vpn => true},
+    Quiet = #{on_error => fun(_) -> ok end},
+    {ok, Open} = capped_core(Stub, Ip, Quiet#{block_condition => Condition}),
+    {ok, Found} = internetdata_middleware:evaluate(Open, view(undefined, #{})),
+    ?assertMatch(#{blocked := false, ip := Ip, result := undefined,
+                   error := #{kind := quota_exceeded, retryable := false, status := 200,
+                              result := #{cap_reached := true}}}, Found),
+    {ok, Closed} = capped_core(Stub, Ip, Quiet#{block_condition => Condition, fail_closed => true}),
+    ?assertMatch({ok, #{blocked := true, result := undefined, error := #{kind := quota_exceeded}}},
+                 internetdata_middleware:evaluate(Closed, view(undefined, #{}))),
+    %% Without a condition it enriches only, and a capped lookup attaches nothing there too.
+    {ok, Enriching} = capped_core(Stub, Ip, Quiet),
+    ?assertMatch({ok, #{blocked := false, result := undefined, error := #{kind := quota_exceeded}}},
+                 internetdata_middleware:evaluate(Enriching, view(undefined, #{}))),
+    internetdata_stub:stop(Stub).
+
+a_capped_lookup_is_logged_once_a_minute_at_error_level_test() ->
+    #{<<"body">> := Body, <<"expect">> := #{<<"log">> := Log}} = corpus(<<"capped">>),
+    ?assertEqual({<<"error">>, <<"quota_exceeded">>, 60},
+                 {maps:get(<<"level">>, Log), maps:get(<<"names">>, Log), maps:get(<<"atMostPerSeconds">>, Log)}),
+    Ip = maps:get(<<"ip">>, Body),
+    Stub = internetdata_stub:start(#{Ip => #{body => Body}}),
+    Errors = collector(),
+    Warnings = collector(),
+    {ok, Core} = capped_core(Stub, Ip, #{block_condition => #{is_vpn => true},
+                                         on_error => sink(Errors), on_warn => sink(Warnings)}),
+    [internetdata_middleware:evaluate(Core, view(undefined, #{})) || _ <- lists:seq(1, 25)],
+    ?assertMatch([_], seen(Errors)),
+    ?assertNotEqual(nomatch, binary:match(hd(seen(Errors)), <<"quota_exceeded">>)),
+    ?assertEqual([], seen(Warnings)),
+
+    %% A minute on, the next one says so again, and only the next one.
+    #{capped_log := Logged} = Core,
+    ok = atomics:sub(Logged, 1, 61000),
+    [internetdata_middleware:evaluate(Core, view(undefined, #{})) || _ <- lists:seq(1, 25)],
+    ?assertMatch([_, _], seen(Errors)),
+    ok = atomics:sub(Logged, 1, 30000),
+    internetdata_middleware:evaluate(Core, view(undefined, #{})),
+    ?assertMatch([_, _], seen(Errors)),
+
+    %% Each middleware has its own minute.
+    Other = collector(),
+    {ok, Second} = capped_core(Stub, Ip, #{on_error => sink(Other)}),
+    internetdata_middleware:evaluate(Second, view(undefined, #{})),
+    ?assertMatch([_], seen(Other)),
+    ?assertMatch([_, _], seen(Errors)),
+    internetdata_stub:stop(Stub).
+
+%% Nothing but a capped answer is logged as one: a failing lookup says nothing at error level
+%% here, and a lookup with the full answer none.
+only_a_capped_lookup_is_logged_at_error_level_test() ->
+    Errors = collector(),
+    Stub = internetdata_stub:start(#{?PUBLIC_IP => #{status => 500, body => #{<<"error">> => <<"boom">>}}}),
+    {ok, Failing} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), on_error => sink(Errors)}),
+    ?assertMatch({ok, #{error := #{kind := server_error}}},
+                 internetdata_middleware:evaluate(Failing, view(undefined, #{}))),
+    internetdata_stub:stop(Stub),
+    {Served, Core} = serving(#{<<"cap_reached">> => false},
+                             #{ip_selector => fixed(?PUBLIC_IP), on_error => sink(Errors)}),
+    ?assertMatch({ok, #{error := undefined, result := #{cap_reached := false}}},
+                 internetdata_middleware:evaluate(Core, view(undefined, #{}))),
+    ?assertEqual([], seen(Errors)),
+    internetdata_stub:stop(Served).
+
+%% Left out, the error goes to the logger at error level.
+the_default_error_log_goes_to_the_logger_test() ->
+    #{<<"body">> := Body} = corpus(<<"capped">>),
+    Ip = maps:get(<<"ip">>, Body),
+    Stub = internetdata_stub:start(#{Ip => #{body => Body}}),
+    Handler = capped_log_handler,
+    ok = logger:add_handler(Handler, ?MODULE, #{config => #{to => self()}}),
+    try
+        {ok, Core} = capped_core(Stub, Ip, #{}),
+        internetdata_middleware:evaluate(Core, view(undefined, #{})),
+        receive
+            {logged, Level, Text} ->
+                ?assertEqual(error, Level),
+                ?assertNotEqual(nomatch, binary:match(iolist_to_binary(Text), <<"quota_exceeded">>))
+        after 2000 ->
+            ?assert(false)
+        end
+    after
+        logger:remove_handler(Handler),
+        internetdata_stub:stop(Stub)
+    end.
+
+%% The handler callback: what was logged, to the test.
+log(#{level := Level, msg := {string, Text}}, #{config := #{to := Pid}}) ->
+    Pid ! {logged, Level, Text};
+log(_Event, _Config) ->
+    ok.
 
 corpus_refuses_a_condition_that_constrains_nothing_test_() ->
     [{binary_to_list(Name),
@@ -189,7 +294,7 @@ an_asn_type_condition_judges_a_served_type_and_reports_an_absent_one_test() ->
 
 %% `company' and `abuse' are no part of the basics: an answer that carries one is judged by it, and one
 %% the wire sent without it is a plan gap reported by the OBJECT's name, which never matches and never
-%% throws under `ignore', though the result reads the object empty.
+%% throws under `ignore', the result having no such key.
 a_condition_on_company_or_abuse_judges_a_served_object_and_reports_an_absent_one_test_() ->
     [{atom_to_list(Object), fun() ->
          Options = #{ip_selector => fixed(?PUBLIC_IP), block_condition => #{Object => Condition},
@@ -201,8 +306,8 @@ a_condition_on_company_or_abuse_judges_a_served_object_and_reports_an_absent_one
          ?assertMatch({error, {missing_members, [Name], _}},
                       internetdata_middleware:evaluate(FreeCore, view(undefined, #{}))),
          {ok, Lenient} = core(Free, Options#{on_missing_field => ignore}),
-         ?assertMatch({ok, #{blocked := false, result := #{Object := _}}},
-                      internetdata_middleware:evaluate(Lenient, view(undefined, #{}))),
+         {ok, #{blocked := false, result := Result}} = internetdata_middleware:evaluate(Lenient, view(undefined, #{})),
+         ?assertEqual(error, maps:find(Object, Result)),
          internetdata_stub:stop(Free)
      end} || {Object, Condition, Served} <- [
                 {company, #{type => <<"hosting">>},
@@ -296,6 +401,14 @@ a_nil_key_builds_a_keyless_client_and_warns_once_test() ->
     ?assertMatch([_], seen(Warnings)),
     ?assertNotEqual(nomatch, binary:match(hd(seen(Warnings)), <<"System.get_env/1">>)),
     internetdata_middleware:close(Core).
+
+%% A core over a stub that answers the capped body for its address, from a client of its own with
+%% no cache, so every request reaches the stub.
+capped_core(Stub, Ip, Options) ->
+    internetdata_middleware:new(Options#{
+        ip_selector => fixed(Ip),
+        client => internetdata:new(#{http => internetdata_stub:http(Stub), cache => false, retries => 0})
+    }).
 
 %% A served answer carries every member the spec requires, so a test's own members
 %% go over the basics' answer rather than standing alone.

@@ -20,6 +20,11 @@
 -define(DEFAULT_TIMEOUT_MS, 2500).
 -define(DEFAULT_RETRIES, 0).
 
+%% A capped lookup fails every request the same way until the UTC day ends, a plan
+%% changes or the cap is raised, so saying so on each one would be an outage of its
+%% own: once a minute per middleware is the one loud signal a site that fails open gets.
+-define(CAPPED_LOG_MS, 60000).
+
 %% The most crawler agents one address is looked up with while it is remembered:
 %% its first agent's hour, whatever follows. At most `?AGENT_ADDRESSES' addresses
 %% are remembered, least recently used first.
@@ -57,7 +62,10 @@
     allow_bots => boolean(),
     on_missing_field => warn | error | ignore,
     %% Where warnings go. Defaults to logger:warning/1.
-    on_warn => fun((binary()) -> any())
+    on_warn => fun((binary()) -> any()),
+    %% Where the error of a capped lookup goes, at most once a minute. Defaults to
+    %% logger:error/1.
+    on_error => fun((binary()) -> any())
 }.
 
 %% What a middleware attached to the request, whether or not it succeeded.
@@ -83,7 +91,10 @@
     agents := internetdata_cache:cache() | undefined,
     on_missing_field := warn | error | ignore,
     on_warn := fun((binary()) -> any()),
-    warned := reference()
+    warned := reference(),
+    on_error := fun((binary()) -> any()),
+    %% When a capped lookup was last logged, in milliseconds of `erlang:monotonic_time/1'.
+    capped_log := atomics:atomics_ref()
 }.
 
 %% @doc Build a core, refusing a condition that constrains nothing and an
@@ -148,9 +159,17 @@ build(Options) ->
                 agents => agents(AllowBots),
                 on_missing_field => maps:get(on_missing_field, Options, warn),
                 on_warn => OnWarn,
-                warned => make_ref()
+                warned => make_ref(),
+                on_error => maps:get(on_error, Options, fun(M) -> logger:error(M) end),
+                capped_log => never_logged()
             }}
     end.
+
+%% Set a minute back, so the first capped lookup is logged.
+never_logged() ->
+    Ref = atomics:new(1, [{signed, true}]),
+    ok = atomics:put(Ref, 1, erlang:monotonic_time(millisecond) - ?CAPPED_LOG_MS),
+    Ref.
 
 %% @doc Whether a condition was configured at all.
 -spec blocking(core()) -> boolean().
@@ -208,7 +227,9 @@ crawler_pattern() ->
 %% @doc Classify one request.
 %%
 %% A failed LOOKUP is not an error here: it lands on the `error' key and the
-%% request is let through. What CAN fail is a misconfiguration - a condition
+%% request is let through, a capped one (`quota_exceeded', with the basics as its
+%% `result') included: nothing is attached, and the failure is logged at error
+%% level, at most once a minute per core. What CAN fail is a misconfiguration - a condition
 %% naming a member the plan does not serve, or `allow_bots' sending an agent
 %% that is answered no verdict, with `on_missing_field' set to `error'.
 -spec evaluate(core(), internetdata_selectors:view()) ->
@@ -283,6 +304,7 @@ classify(Core, Ip, Claim) ->
     end,
     case internetdata:lookup(maps:get(client, Core), Ip, Options) of
         {error, Error} ->
+            report_capped(Core, Error),
             {ok, #{
                 blocked => maps:get(fail_closed, Core),
                 ip => Ip,
@@ -295,6 +317,25 @@ classify(Core, Ip, Claim) ->
                 ok -> decide(Core, Ip, Claim, Result)
             end
     end.
+
+%% A capped answer is a failed lookup that nobody sees fail: the request goes on without
+%% what the lookup was for. The first one in a minute says so at error level, and the rest
+%% of that minute's are not logged. Of everyone failing at once, one process wins the
+%% exchange and logs.
+report_capped(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exceeded, result := _}) ->
+    Now = erlang:monotonic_time(millisecond),
+    Last = atomics:get(Logged, 1),
+    case Now - Last >= ?CAPPED_LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok of
+        true ->
+            _ = OnError(<<"a lookup failed with quota_exceeded: this organization's lookups with every "
+                          "field are used up, so requests carry no lookup result until its allowance "
+                          "renews or is raised (logged at most once a minute)">>),
+            ok;
+        false ->
+            ok
+    end;
+report_capped(_Core, _Error) ->
+    ok.
 
 decide(#{condition := undefined}, Ip, _Claim, Result) ->
     {ok, #{blocked => false, ip => Ip, result => Result, error => undefined}};
@@ -315,9 +356,9 @@ verified({agent, _}, #{user_agent := #{verdict := <<"verified">>}}) -> true;
 verified(past, #{bot := #{verified := true}}) -> true;
 verified(_Claim, _Result) -> false.
 
-%% An agent was sent and a served answer carries no verdict: a keyless client, or
-%% a free key past its full answers for the day, is never answered one, so nothing is let through.
-%% A bogon is answered locally, with none.
+%% An agent was sent and a served answer carries no verdict: a keyless client is never
+%% answered one, so nothing is let through. A bogon is answered locally, with none, and a
+%% capped answer never gets here, since it is a failed lookup.
 report_verdict(_Core, {agent, _}, #{user_agent := _}) ->
     ok;
 report_verdict(_Core, {agent, _}, #{is_bogon := true}) ->
@@ -325,8 +366,7 @@ report_verdict(_Core, {agent, _}, #{is_bogon := true}) ->
 report_verdict(Core, {agent, _}, _Result) ->
     report(Core, [<<"user_agent">>],
            <<"allow_bots sent the request's user agent, and the answer carries no user_agent verdict, "
-             "so no crawler is let through: a keyless client, or a free key past its full answers for the day, "
-             "is never answered one">>);
+             "so no crawler is let through: a keyless client is never answered one">>);
 report_verdict(_Core, _Claim, _Result) ->
     ok.
 
