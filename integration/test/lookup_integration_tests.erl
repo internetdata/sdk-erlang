@@ -4,12 +4,15 @@
 %% Nothing here pins a field COUNT or a value a dataset could change. What a
 %% served answer must satisfy on any plan: the members the spec requires, a
 %% plan-gated member ABSENT rather than false when the plan leaves it out, and a
-%% key's answer carrying at least what a keyless one does.
+%% key's answer carrying at least what a keyless one does. The key's organization
+%% usually has its day's lookups with every field spent, so a keyed lookup is
+%% EITHER an answer with `cap_reached' false OR the `quota_exceeded' error whose
+%% `result' has it true: asserted by that relation, never by a count.
 -module(lookup_integration_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 
--define(SINCE, [1, 13, 0]).
+-define(SINCE, [2, 0, 0]).
 %% Cloudflare's resolver: stable, and on every plan an anycast address.
 -define(PROBE, <<"1.1.1.1">>).
 -define(OTHER, <<"8.8.8.8">>).
@@ -23,13 +26,16 @@ a_lookup_without_a_key_answers_the_basics_test_() ->
         ?assertEqual(?PROBE, maps:get(ip, Result)),
         ?assertEqual(false, maps:get(is_bogon, Result)),
         ?assert(is_boolean(maps:get(is_anycast, Result))),
-        [?assert(is_map(maps:get(Object, Result))) || Object <- [tor, relay, location, asn, company, abuse]],
-        %% Absent, not false: the basics leave the VPN flag and the city out, so
-        %% `maps:find/2' answers `error' where a paid key's answer has them. `company'
-        %% and `abuse' are held empty in the result, and `raw' shows the wire left them out.
+        [?assert(is_map(maps:get(Object, Result))) || Object <- [tor, relay, location, asn]],
+        %% Absent, not false: the basics leave the VPN flag, the city, the AS's type, `company'
+        %% and `abuse' out, so `maps:find/2' answers `error' where a paid key's answer has them.
         ?assertEqual(error, maps:find(is_vpn, Result)),
         ?assertEqual(error, maps:find(city, maps:get(location, Result))),
+        ?assertEqual(error, maps:find(type, maps:get(asn, Result))),
+        [?assertEqual(error, maps:find(Object, Result)) || Object <- [company, abuse]],
         [?assertNot(maps:is_key(Object, maps:get(raw, Result))) || Object <- [<<"company">>, <<"abuse">>]],
+        %% No key, no flag: a keyless answer is never a capped one.
+        ?assertEqual(error, maps:find(cap_reached, Result)),
         ?assertNot(staging_recorder:carried_key(Recorder)),
         ?assertEqual([<<"/", ?PROBE/binary>>], staging_recorder:paths(Recorder)),
         done(Client, Recorder)
@@ -109,22 +115,30 @@ keyed() ->
     {Client, Recorder} = staging:client(),
     {Keyless, KeylessRecorder} = keyless(staging:base_url()),
 
-    {ok, Answer} = internetdata:lookup(Client, ?PROBE),
+    Answer = internetdata:lookup(Client, ?PROBE),
     ?assert(staging_recorder:carried_key(Recorder), "the key never reached the wire"),
     {ok, Basics} = internetdata:lookup(Keyless, ?PROBE),
     {ok, Entitlement} = internetdata:my_entitlement(Client),
 
-    Keys = wire_keys(Answer),
+    %% Whole while the organization's lookups with every field last, capped once they are
+    %% spent: then the error, which still carries the basics as its result.
+    Served = case Answer of
+        {ok, #{cap_reached := false} = Whole} ->
+            Whole;
+        {error, #{kind := quota_exceeded, retryable := false, status := 200,
+                  result := #{cap_reached := true} = Capped}} ->
+            Capped
+    end,
+    Keys = wire_keys(Served),
     [?assert(lists:member(Key, Keys), binary_to_list(<<"the key's answer drops ", Key/binary>>))
      || Key <- wire_keys(Basics)],
     ?assertMatch(#{plan := #{key := _, tier := _}, usage := #{requests := _}}, Entitlement),
     done(Client, Recorder),
     done(Keyless, KeylessRecorder).
 
-%% trial_expired marks a free-plan key's answers, and no other: it is not a field
-%% a plan serves.
+%% `cap_reached' marks a key's answers, and no other: it is not a field a plan serves.
 wire_keys(#{raw := Raw}) ->
-    lists:sort(maps:keys(Raw)) -- [<<"trial_expired">>].
+    lists:sort(maps:keys(Raw)) -- [<<"cap_reached">>].
 
 each_env(Body) ->
     [{binary_to_list(Env), since(fun() -> Body(Env) end)} || Env <- [staging:prod(), staging:base_url()]].
@@ -143,6 +157,6 @@ since(Body) ->
     {timeout, 60, fun() ->
         case staging:installed() >= ?SINCE of
             true -> Body();
-            false -> staging:notice("SKIPPED: the lookups arrived in 1.13.0, and an older release is installed")
+            false -> staging:notice("SKIPPED: a capped answer raises from 2.0.0, and an older release is installed")
         end
     end}.
