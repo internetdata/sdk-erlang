@@ -2,6 +2,21 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.0.0 - 2026-11-29
+
+### Breaking changes
+
+- A capped answer is the error quota_exceeded, with the answer as its result ([`137036c`](https://github.com/internetdata/sdk-erlang/commit/137036c9ae36e4627d1c9ddeb25ed09bbb28ec27))
+- Drop trial_expired, and read every member an answer leaves out as absent ([`ddb9157`](https://github.com/internetdata/sdk-erlang/commit/ddb9157aa85dbb8455be74c49972a20b863bbe07))
+
+### Features
+
+- Middleware: a capped lookup fails open and is logged at error level ([`568909f`](https://github.com/internetdata/sdk-erlang/commit/568909f149431659607db07e67fe575ffe983c34))
+
+### Fixes
+
+- Re-pin the spec to 2026.11.29: cap_reached on every answer to a key ([`77a4ccb`](https://github.com/internetdata/sdk-erlang/commit/77a4ccb23c934ecf36610ec59457b62b8bb5da10))
+
 ## 1.25.0 - 2026-11-29
 
 ### Fixes
