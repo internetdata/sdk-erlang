@@ -316,7 +316,7 @@ verified(past, #{bot := #{verified := true}}) -> true;
 verified(_Claim, _Result) -> false.
 
 %% An agent was sent and a served answer carries no verdict: a keyless client, or
-%% a free key past its trial, is never answered one, so nothing is let through.
+%% a free key past its full answers for the day, is never answered one, so nothing is let through.
 %% A bogon is answered locally, with none.
 report_verdict(_Core, {agent, _}, #{user_agent := _}) ->
     ok;
@@ -325,8 +325,8 @@ report_verdict(_Core, {agent, _}, #{is_bogon := true}) ->
 report_verdict(Core, {agent, _}, _Result) ->
     report(Core, [<<"user_agent">>],
            <<"allow_bots sent the request's user agent, and the answer carries no user_agent verdict, "
-             "so no crawler is let through: a keyless client, or a free key past its trial, is never "
-             "answered one">>);
+             "so no crawler is let through: a keyless client, or a free key past its full answers for the day, "
+             "is never answered one">>);
 report_verdict(_Core, _Claim, _Result) ->
     ok.
 
@@ -413,16 +413,16 @@ warn(Core, Message) ->
 
 %% `false' is what `os:getenv/1' answers for a variable that is not set, so a core
 %% built from one runs with no key: said once, here, because every lookup then
-%% answers only Unlimited's members.
+%% answers only the basics.
 unset_key(#{client := _}, _OnWarn) ->
     ok;
 unset_key(#{api_key := false}, OnWarn) ->
     _ = OnWarn(<<"api_key is false, which os:getenv/1 answers for an unset variable, so every lookup "
-                 "goes out with no key, on Unlimited, the free plan">>),
+                 "goes out with no key, on the free plan, which answers the basics">>),
     ok;
 unset_key(#{api_key := nil}, OnWarn) ->
     _ = OnWarn(<<"api_key is nil, which Elixir's System.get_env/1 answers for an unset variable, so "
-                 "every lookup goes out with no key, on Unlimited, the free plan">>),
+                 "every lookup goes out with no key, on the free plan, which answers the basics">>),
     ok;
 unset_key(_Options, _OnWarn) ->
     ok.
