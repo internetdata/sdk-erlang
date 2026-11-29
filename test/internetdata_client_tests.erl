@@ -335,7 +335,6 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
         {Ip, L#{<<"dcproxy">> => Dc#{<<"hits">> => <<"3">>}}},
         {Ip, L#{<<"hosted_domains">> => #{<<"total">> => <<"3">>}}},
         {Ip, L#{<<"whois">> => maps:remove(<<"asn">>, Whois)}},
-        {Ip, L#{<<"trial_expired">> => <<"true">>}},
         {Ip, L#{<<"cap_reached">> => <<"true">>}},
         {<<"/myip">>, L#{<<"is_tor">> => <<"no">>}},
         {<<"/asn/9009">>, A#{<<"asn">> => <<"9009">>}}, {<<"/asn/9009">>, maps:remove(<<"registry">>, A)},
@@ -1506,9 +1505,8 @@ a_cache_ends_with_the_process_that_built_it_test() ->
                                                 after 1000 -> still_running end})
      end || Reason <- [normal, shutdown, kill]].
 
-%% Only a paid plan or the trial answers these eight, so an answer without any of them is a
-%% real one. The seven typed `:=' read false, held at that type until the next major, and
-%% `is_bot', typed `=>', is absent; `raw' carries what the wire did.
+%% Only a paid plan or a free key's full answers carry these eight, so an answer without any of
+%% them is a real one, and each is a missing key, never false; `raw' carries what the wire did.
 an_answer_without_the_paid_flags_is_read_test() ->
     Wire = internetdata_stub:answer(<<"1.1.1.1">>),
     ?assertEqual([], [Flag || Flag <- paid_flag_names(), maps:is_key(Flag, Wire)]),
@@ -1535,12 +1533,11 @@ an_answer_without_the_paid_flags_is_read_in_a_batch_test() ->
      end || Ip <- [<<"1.1.1.1">>, <<"8.8.8.8">>]].
 
 assert_paid_flags_unanswered(Result) ->
-    [?assertEqual({Flag, {ok, false}}, {Flag, maps:find(Flag, Result)}) || Flag <- internetdata_stub:held_flags()],
-    ?assertEqual(error, maps:find(is_bot, Result)),
-    [?assertNot(maps:is_key(atom_to_binary(Flag), maps:get(raw, Result))) || Flag <- [is_bot | internetdata_stub:held_flags()]].
+    [?assertEqual({Flag, error}, {Flag, maps:find(Flag, Result)}) || Flag <- internetdata_stub:plan_flags()],
+    [?assertNot(maps:is_key(atom_to_binary(Flag), maps:get(raw, Result))) || Flag <- internetdata_stub:plan_flags()].
 
-%% Only a paid plan or the trial answers the AS's `type', so an answer without it is a real one. It
-%% reads empty, held at its `:=' type until the next major, as a bogon's does; `raw' carries the wire.
+%% Only a paid plan or a free key's full answers carry the AS's `type', so an answer without it is a
+%% real one, and `type' is a missing key, never empty; `raw' carries the wire.
 an_answer_without_the_asn_type_is_read_test() ->
     Wire = internetdata_stub:answer(<<"1.1.1.1">>),
     ?assertNot(maps:is_key(<<"type">>, maps:get(<<"asn">>, Wire))),
@@ -1567,7 +1564,7 @@ an_answer_without_the_asn_type_is_read_in_a_batch_test() ->
      end || Ip <- [<<"1.1.1.1">>, <<"8.8.8.8">>]].
 
 assert_asn_type_unanswered(Result) ->
-    ?assertEqual({ok, <<>>}, maps:find(type, maps:get(asn, Result))),
+    ?assertEqual(error, maps:find(type, maps:get(asn, Result))),
     ?assertNot(maps:is_key(<<"type">>, maps:get(<<"asn">>, maps:get(raw, Result)))).
 
 %% The AS's `type' a plan does answer is read as served, and one of another type is that address's
@@ -1604,11 +1601,13 @@ a_domain_host_asn_without_a_type_is_read_test() ->
     Without = D#{<<"hosting">> => [Host#{<<"asn">> => maps:remove(<<"type">>, HostAsn)}]},
     Stub = internetdata_stub:start(#{<<"/domain/example.com">> => #{body => Without}}),
     {ok, Result} = internetdata:lookup_domain(client(Stub), <<"example.com">>),
-    ?assertMatch([#{asn := #{asn := 64496, type := <<>>}}], maps:get(hosting, Result)),
+    [#{asn := HostedAsn}] = maps:get(hosting, Result),
+    ?assertEqual(64496, maps:get(asn, HostedAsn)),
+    ?assertEqual(error, maps:find(type, HostedAsn)),
     internetdata_stub:stop(Stub).
 
-%% The free plan carries neither `company' nor `abuse', so an answer without them is a real one. Each
-%% reads its required members empty, held at its `:=' type until the next major; `raw' carries the wire.
+%% A lookup without a key carries neither `company' nor `abuse', so an answer without them is a real
+%% one, and each is a missing key, never an empty map; `raw' carries the wire.
 an_answer_without_company_and_abuse_is_read_test() ->
     Wire = internetdata_stub:answer(<<"1.1.1.1">>),
     ?assertEqual([], [Member || Member <- [<<"company">>, <<"abuse">>], maps:is_key(Member, Wire)]),
@@ -1636,9 +1635,9 @@ an_answer_without_company_and_abuse_is_read_in_a_batch_test() ->
 
 assert_company_and_abuse_unanswered(Result) ->
     [begin
-         ?assertEqual({Name, {ok, Empty}}, {Name, maps:find(Name, Result)}),
+         ?assertEqual({Name, error}, {Name, maps:find(Name, Result)}),
          ?assertNot(maps:is_key(atom_to_binary(Name), maps:get(raw, Result)))
-     end || Name := Empty <- internetdata_stub:held_objects()].
+     end || Name <- [company, abuse]].
 
 %% An answer that does carry them is read as served, and a paid plan's members inside them with it.
 company_and_abuse_are_read_when_the_answer_carries_them_test() ->
@@ -1674,7 +1673,7 @@ the_paid_flags_are_read_when_the_plan_answers_them_test() ->
     [begin
          Stub = internetdata_stub:start(#{<<"/1.1.1.1">> => #{body => Answered(Value)}}),
          {ok, Result} = internetdata:lookup(client(Stub), <<"1.1.1.1">>),
-         [?assertEqual({Flag, {ok, Value}}, {Flag, maps:find(Flag, Result)}) || Flag <- [is_bot | internetdata_stub:held_flags()]],
+         [?assertEqual({Flag, {ok, Value}}, {Flag, maps:find(Flag, Result)}) || Flag <- internetdata_stub:plan_flags()],
          internetdata_stub:stop(Stub)
      end || Value <- [true, false]].
 
@@ -1884,7 +1883,7 @@ lookup_ok() ->
                            <<"domain">> => <<"d">>, <<"abuse_email">> => <<"a@example.com">>, <<"asn">> => 9009},
           <<"rwhois">> => maps:from_keys([<<"id">>, <<"name">>, <<"country">>, <<"source">>, <<"domain">>,
                                           <<"abuse_email">>], <<>>),
-          <<"hosted_domains">> => #{<<"total">> => 0}, <<"trial_expired">> => false}.
+          <<"hosted_domains">> => #{<<"total">> => 0}, <<"cap_reached">> => false}.
 
 asn_ok() ->
     #{<<"asn">> => 9009, <<"name">> => <<"M247 Europe SRL">>, <<"country">> => <<"RO">>,
@@ -1896,7 +1895,7 @@ asn_ok() ->
       <<"prefixes">> => [#{<<"prefix">> => <<"146.70.116.0/24">>, <<"peer_count">> => 12,
                            <<"rpki_status">> => <<"not_found">>, <<"first_seen">> => <<"2021-03-02">>,
                            <<"country">> => <<"AT">>, <<"size">> => 256, <<"other_origins">> => [9009]}],
-      <<"trial_expired">> => false}.
+      <<"cap_reached">> => false}.
 
 domain_ok() ->
     Seen = <<"2026-11-08">>,
@@ -1925,7 +1924,7 @@ domain_ok() ->
                      <<"links">> => #{<<"total">> => 1, <<"hosts">> => [<<"www.iana.org">>]}},
       <<"redirects">> => #{<<"total">> => 1, <<"domains">> => [<<"example.net">>]},
       <<"backlinks">> => #{<<"total">> => 0, <<"domains">> => []},
-      <<"trial_expired">> => false}.
+      <<"cap_reached">> => false}.
 
 entitlement_ok() ->
     #{<<"org_id">> => <<"85bb51e4-2eb6-4a31-8e4d-02ba8b98fe61">>,

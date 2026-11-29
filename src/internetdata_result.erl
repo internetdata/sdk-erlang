@@ -21,13 +21,10 @@
 %% map that is present but empty (`#{}', Web IP's `[]') means the flag above it
 %% is false. `raw' holds the answer as the wire carried it.
 %%
-%% <b>The exception, until the next major:</b> `is_carrier', `is_satellite', `is_ssh',
-%% `is_smtp', `is_web', `is_dns_resolver' and `is_bittorrent' are always in the map, `false'
-%% on a plan that does not answer them (`is_bot' is absent there, as it was typed). Whether
-%% the plan answered one is `maps:is_key(&lt;&lt;"is_ssh"&gt;&gt;, maps:get(raw, Result))'. The same goes for
-%% `type' in `asn': an empty binary there where the plan does not answer it, as a bogon's is. So do
-%% `company' and `abuse', which a lookup without a key does not carry: each is a map holding its
-%% required members empty (`name' and `domain', `email'), and `raw' shows what the API sent.
+%% That holds for every member an answer can leave out, with no exception: `is_bot', `is_carrier',
+%% `is_satellite', `is_ssh', `is_smtp', `is_web', `is_dns_resolver' and `is_bittorrent', the `type'
+%% inside `asn', and `company' and `abuse', which a lookup without a key or past its full answers
+%% does not carry, are each a missing key there, never `false', an empty binary or an empty map.
 -module(internetdata_result).
 
 -export([from_wire/1, bogon/1, asn/1, domain/1, entitlement/1]).
@@ -53,13 +50,13 @@
     is_cdn => boolean(),
     is_bot => boolean(),
     is_anycast := boolean(),
-    is_carrier := boolean(),
-    is_satellite := boolean(),
-    is_ssh := boolean(),
-    is_smtp := boolean(),
-    is_web := boolean(),
-    is_dns_resolver := boolean(),
-    is_bittorrent := boolean(),
+    is_carrier => boolean(),
+    is_satellite => boolean(),
+    is_ssh => boolean(),
+    is_smtp => boolean(),
+    is_web => boolean(),
+    is_dns_resolver => boolean(),
+    is_bittorrent => boolean(),
     vpn => class(),
     tor := class(),
     relay := class(),
@@ -79,14 +76,13 @@
     bittorrent => bittorrent(),
     location := location(),
     asn := asn(),
-    company := company(),
+    company => company(),
     hostname := binary(),
-    abuse := abuse(),
+    abuse => abuse(),
     whois => whois(),
     rwhois => rwhois(),
     hosted_domains => hosted_domains(),
     user_agent => user_agent(),
-    trial_expired => boolean(),
     cap_reached => boolean()
 }.
 -type class() :: #{
@@ -223,7 +219,7 @@
     asn := integer(),
     name := binary(),
     domain := binary(),
-    type := binary(),
+    type => binary(),
     prefix := binary(),
     country => binary(),
     rpki_status => binary()
@@ -292,7 +288,6 @@
     num_downstreams => integer(),
     downstreams => [integer()],
     hosted_domains => hosted_domains(),
-    trial_expired => boolean(),
     cap_reached => boolean()
 }.
 -type asn_prefix() :: #{
@@ -321,7 +316,6 @@
     web => domain_web(),
     redirects => referring_domains(),
     backlinks => referring_domains(),
-    trial_expired => boolean(),
     cap_reached => boolean()
 }.
 -type domain_host() :: #{
@@ -414,19 +408,10 @@
 %%
 %% Folding over what the body HAS is what preserves absent-versus-false: a key
 %% the server did not send cannot appear in the fold, so no plan-gated member
-%% can be invented as `false'. The seven flags, `company' and `abuse' that `result()' types `:='
-%% are the exception.
+%% can be invented as `false'.
 -spec from_wire(map()) -> result().
 from_wire(Body) when is_map(Body) ->
-    maps:merge(held(), (decode(lookup, Body))#{raw => Body}).
-
-%% Only a paid plan or a free key's full answers carry these, but `result()' types them `:=', so they
-%% are held at that type until the next major: a lookup without them reads false for each flag and
-%% an object with its required members empty, and `raw' tells it apart.
-held() ->
-    Flags = [is_carrier, is_satellite, is_ssh, is_smtp, is_web, is_dns_resolver, is_bittorrent],
-    (maps:from_keys(Flags, false))#{company => #{name => <<>>, domain => <<>>},
-                                    abuse => #{email => <<>>}}.
+    (decode(lookup, Body))#{raw => Body}.
 
 %% @doc The answer a bogon gets, in the full shape the API serves on a paid plan:
 %% every flag false, every detail empty (Web IP's list empty), every key of
@@ -508,10 +493,6 @@ checksums(Wire) ->
 downloads(Wire) when is_list(Wire) ->
     [decode(download, Entry) || Entry <- Wire, is_map(Entry)].
 
-%% An address's `asn' is typed with a `type', which only a paid plan or a free key's full answers
-%% carry: it is held at that type until the next major, empty where the plan does not answer it.
-decode(asn, Wire) when is_map(Wire) ->
-    maps:merge(#{type => <<>>}, members(asn, Wire));
 decode(Context, Wire) when is_map(Wire) ->
     members(Context, Wire);
 decode(_Context, Wire) ->
@@ -619,7 +600,6 @@ key(lookup, <<"whois">>) -> whois;
 key(lookup, <<"rwhois">>) -> rwhois;
 key(lookup, <<"hosted_domains">>) -> hosted_domains;
 key(lookup, <<"user_agent">>) -> user_agent;
-key(lookup, <<"trial_expired">>) -> trial_expired;
 key(lookup, <<"cap_reached">>) -> cap_reached;
 key(class, <<"provider">>) -> provider;
 key(class, <<"provider_name">>) -> provider_name;
@@ -785,7 +765,6 @@ key(asn_lookup, <<"peers">>) -> peers;
 key(asn_lookup, <<"num_downstreams">>) -> num_downstreams;
 key(asn_lookup, <<"downstreams">>) -> downstreams;
 key(asn_lookup, <<"hosted_domains">>) -> hosted_domains;
-key(asn_lookup, <<"trial_expired">>) -> trial_expired;
 key(asn_lookup, <<"cap_reached">>) -> cap_reached;
 key(asn_prefix, <<"prefix">>) -> prefix;
 key(asn_prefix, <<"peer_count">>) -> peer_count;
@@ -824,7 +803,6 @@ key(domain_web_links, <<"total">>) -> total;
 key(domain_web_links, <<"hosts">>) -> hosts;
 key(referring_domains, <<"total">>) -> total;
 key(referring_domains, <<"domains">>) -> domains;
-key(domain_lookup, <<"trial_expired">>) -> trial_expired;
 key(domain_lookup, <<"cap_reached">>) -> cap_reached;
 key(dns, <<"a">>) -> a;
 key(dns, <<"aaaa">>) -> aaaa;

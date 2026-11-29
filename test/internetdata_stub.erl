@@ -11,7 +11,7 @@
 -module(internetdata_stub).
 
 -export([start/1, start/2, stop/1, http/1, calls/1, peak/1, headers_seen/1, request/2, answer/1,
-         paid_flags/0, held_flags/0, held_objects/0]).
+         paid_flags/0, plan_flags/0]).
 
 start(Routes) ->
     start(Routes, 0).
@@ -54,15 +54,9 @@ paid_flags() ->
     maps:from_keys([<<"is_bot">>, <<"is_carrier">>, <<"is_satellite">>, <<"is_ssh">>, <<"is_smtp">>,
                     <<"is_web">>, <<"is_dns_resolver">>, <<"is_bittorrent">>], false).
 
-%% @doc The flags of those eight that `result()' types `:=': held at that type until the next
-%% major, so a plan that does not answer one reads false. `is_bot' is typed `=>' and reads absent.
-held_flags() ->
-    [is_carrier, is_satellite, is_ssh, is_smtp, is_web, is_dns_resolver, is_bittorrent].
-
-%% @doc The objects `result()' types `:=' that the basics do not carry: held at that type until the next
-%% major, each holding its required members empty.
-held_objects() ->
-    #{company => #{name => <<>>, domain => <<>>}, abuse => #{email => <<>>}}.
+%% @doc The same eight as atoms: each a missing key in an answer whose plan does not answer it.
+plan_flags() ->
+    [is_bot, is_carrier, is_satellite, is_ssh, is_smtp, is_web, is_dns_resolver, is_bittorrent].
 
 request(Pid, #{url := Url, headers := Headers} = Request) ->
     Ref = make_ref(),
