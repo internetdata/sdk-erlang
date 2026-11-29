@@ -1,22 +1,20 @@
-%% A spent trial's or a reached cap's answer ends with a plan change or a raised
-%% cap, so it is cached for a minute at most rather than for the client's TTL.
+%% A capped answer ends with the UTC day, a plan change or a raised cap, so it is cached for a
+%% minute at most rather than for the client's TTL, and each read of it is the call's
+%% `quota_exceeded' error again.
 -module(internetdata_cache_life_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 
 flags() ->
     #{<<"45.83.91.1">> => #{},
-      <<"45.83.91.2">> => #{<<"trial_expired">> => false, <<"cap_reached">> => false},
-      <<"45.83.91.3">> => #{<<"trial_expired">> => true},
-      <<"45.83.91.4">> => #{<<"cap_reached">> => true}}.
+      <<"45.83.91.2">> => #{<<"cap_reached">> => false},
+      <<"45.83.91.3">> => #{<<"cap_reached">> => true}}.
 
 cases() ->
     [{<<"45.83.91.1">>, 3600, 3600},
      {<<"45.83.91.2">>, 3600, 3600},
      {<<"45.83.91.3">>, 3600, 60},
-     {<<"45.83.91.4">>, 3600, 60},
      {<<"45.83.91.3">>, 5, 5},
-     {<<"45.83.91.4">>, 5, 5},
      {<<"45.83.91.1">>, 5, 5}].
 
 stub() ->
@@ -26,17 +24,26 @@ stub() ->
     internetdata_stub:start(Routes).
 
 each_looked_up_answer_is_cached_as_long_as_its_flags_allow_test() ->
-    assert_lives(fun(Client, Ip) -> {ok, _} = internetdata:lookup(Client, Ip) end).
+    assert_lives(fun(Client, Ip) -> answered(internetdata:lookup(Client, Ip)) end).
 
 each_batch_entry_is_cached_as_long_as_its_flags_allow_test() ->
-    assert_lives(fun(Client, Ip) -> #{Ip := {ok, _}} = internetdata:lookup_batch(Client, [Ip, <<"45.83.91.1">>]) end).
+    assert_lives(fun(Client, Ip) ->
+        #{Ip := Answer} = internetdata:lookup_batch(Client, [Ip, <<"45.83.91.1">>]),
+        answered(Answer)
+    end).
 
-a_reduced_answer_is_still_cached_so_a_repeat_sends_nothing_test() ->
+%% A capped answer is the error, whole: the call raises it on the first read and on every one after.
+answered({ok, _}) -> ok;
+answered({error, #{kind := quota_exceeded, result := #{cap_reached := true}}}) -> ok.
+
+a_capped_answer_is_still_cached_so_a_repeat_sends_nothing_and_raises_again_test() ->
     Stub = stub(),
     Client = internetdata:new(#{api_key => <<"k">>, http => internetdata_stub:http(Stub)}),
-    {ok, _} = internetdata:lookup(Client, <<"45.83.91.3">>),
-    {ok, Again} = internetdata:lookup(Client, <<"45.83.91.3">>),
-    ?assertMatch(#{trial_expired := true}, Again),
+    {error, First} = internetdata:lookup(Client, <<"45.83.91.3">>),
+    {error, Again} = internetdata:lookup(Client, <<"45.83.91.3">>),
+    ?assertMatch(#{kind := quota_exceeded, retryable := false, status := 200,
+                   result := #{cap_reached := true}}, Again),
+    ?assertEqual(First, Again),
     ?assertEqual(1, internetdata_stub:calls(Stub)),
     internetdata:close(Client),
     internetdata_stub:stop(Stub).

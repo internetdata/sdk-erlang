@@ -222,6 +222,15 @@ lookup(Client, Ip) ->
 %% whole, since the API cuts it there and answers. The answer is cached apart
 %% from the address's plain answer and from another agent's. A bogon is still
 %% answered locally, with no `user_agent'.
+%%
+%% <b>A capped answer is an error.</b> Once the organization's lookups with every
+%% field are used up (a free key's for the UTC day, a paid key's quota or overage
+%% cap) the API answers the basics with `cap_reached' true and keeps answering, so
+%% an application reading the answer would run on without the fields it was built
+%% on. Here that answer is `{error, #{kind := quota_exceeded, retryable := false,
+%% status := 200, result := Result}}', never retried: `result' still holds the
+%% basics, and matching on the error is the one way to carry on. A cached capped
+%% answer is that error again, for at most a minute.
 -spec lookup(client(), address(), lookup_options()) ->
     {ok, internetdata_result:result()} | {error, internetdata_error:error()}.
 lookup(Client, Ip, Options) ->
@@ -231,7 +240,7 @@ lookup(Client, Ip, Options) ->
         case {is_address(Addr), internetdata_bogon:is_bogon(Addr)} of
             {false, _} -> not_an_address(Addr);
             {true, true} -> {ok, internetdata_result:bogon(Addr)};
-            {true, false} -> served(Client, Addr, agent(Options), Options)
+            {true, false} -> capped(served(Client, Addr, agent(Options), Options))
         end
     end).
 
@@ -245,7 +254,8 @@ lookup_asn(Client, Asn) ->
 %% announces.
 %%
 %% `Asn' is the AS number, sent as given; one the API cannot read is a
-%% `bad_request'. Never cached. `Options' is {@link lookup/3}'s.
+%% `bad_request'. Never cached. `Options' is {@link lookup/3}'s, and so is its
+%% rule for a capped answer: `{error, #{kind := quota_exceeded, result := Result}}'.
 -spec lookup_asn(client(), 0..4294967295, call_options()) ->
     {ok, internetdata_result:asn_result()} | {error, internetdata_error:error()}.
 lookup_asn(Client, Asn, Options) ->
@@ -253,7 +263,7 @@ lookup_asn(Client, Asn, Options) ->
         Path = <<"/asn/", (integer_to_binary(Asn))/binary>>,
         Retries = maps:get(retries, Options, maps:get(retries, Client)),
         case internetdata_http:get_json(bound(Client, Options), Path, [], Retries, {whole, asn_shape()}) of
-            {ok, Body} -> {ok, internetdata_result:asn(Body)};
+            {ok, Body} -> capped({ok, internetdata_result:asn(Body)});
             {error, Error} -> {error, Error}
         end
     end).
@@ -270,7 +280,8 @@ lookup_domain(Client, Domain) ->
 %% and links to, and the domains whose home page redirects or links to it.
 %%
 %% `Domain' is sent as given, and the API normalizes it; one it cannot read is a
-%% `bad_request'. Never cached. `Options' is {@link lookup/3}'s.
+%% `bad_request'. Never cached. `Options' is {@link lookup/3}'s, and so is its
+%% rule for a capped answer: `{error, #{kind := quota_exceeded, result := Result}}'.
 -spec lookup_domain(client(), binary() | string(), call_options()) ->
     {ok, internetdata_result:domain_result()} | {error, internetdata_error:error()}.
 lookup_domain(Client, Domain, Options) ->
@@ -278,7 +289,7 @@ lookup_domain(Client, Domain, Options) ->
         Path = <<"/domain/", (internetdata_http:escape(bin(Domain)))/binary>>,
         Retries = maps:get(retries, Options, maps:get(retries, Client)),
         case internetdata_http:get_json(bound(Client, Options), Path, [], Retries, {whole, domain_shape()}) of
-            {ok, Body} -> {ok, internetdata_result:domain(Body)};
+            {ok, Body} -> capped({ok, internetdata_result:domain(Body)});
             {error, Error} -> {error, Error}
         end
     end).
@@ -298,7 +309,7 @@ my_ip(Client) ->
 %% Deliberately NOT cached. The cache is keyed by address, and which address this
 %% is IS the question: a machine that moves between networks would otherwise be
 %% told where it used to be. `user_agent' in `Options' is sent as {@link lookup/3}
-%% sends it.
+%% sends it, and a capped answer is its `quota_exceeded' error as there.
 -spec my_ip(client(), lookup_options()) ->
     {ok, internetdata_result:result()} | {error, internetdata_error:error()}.
 my_ip(Client, Options) ->
@@ -306,7 +317,7 @@ my_ip(Client, Options) ->
         Retries = maps:get(retries, Options, maps:get(retries, Client)),
         Query = agent_query(agent(Options)),
         case internetdata_http:get_json(bound(Client, Options), <<"/myip">>, Query, Retries, ?LOOKUP) of
-            {ok, Body} -> {ok, internetdata_result:from_wire(Body)};
+            {ok, Body} -> capped({ok, internetdata_result:from_wire(Body)});
             {error, Error} -> {error, Error}
         end
     end).
@@ -377,6 +388,10 @@ lookup_batch(Client, Ips) ->
 %% sends them only when one of its addresses has one, keyed by the address as
 %% sent, so an IPv4-mapped address's agent is keyed by the IPv4 address it
 %% carries. An address with none, or an empty one, is sent with none.
+%%
+%% An address answered with `cap_reached' true, fresh or from the cache, is
+%% `{error, #{kind := quota_exceeded, result := Result}}' as {@link lookup/3}
+%% answers it, and the other addresses are answered as usual.
 -spec lookup_batch(client(), [address()], batch_options()) ->
     #{binary() => {ok, internetdata_result:result()} | {error, internetdata_error:error()}}.
 lookup_batch(Client, Ips, Options) ->
@@ -391,7 +406,8 @@ lookup_batch(Client, Ips, Options) ->
             maps:from_list([{Ip, {error, Error}} || Ip <- Asked]);
         {Concurrency, ok} when is_integer(Concurrency), Concurrency >= 1 ->
             Answers = batch(Client, Unique, agents(Options), Options, Concurrency),
-            maps:from_list([{Ip, maps:get(internetdata_bogon:unmapped(Ip), Answers)} || Ip <- Asked]);
+            maps:from_list([{Ip, capped(maps:get(internetdata_bogon:unmapped(Ip), Answers))}
+                            || Ip <- Asked]);
         %% A dispatcher that may run nothing waits for ever, so this is the
         %% caller's mistake to hear about at once.
         {Refused, ok} ->
@@ -895,6 +911,15 @@ leading(Cache, Led, Send) ->
             erlang:raise(Class, Reason, Stack)
     end.
 
+%% An answer with the basics and `cap_reached' true is the call failing: the
+%% organization's lookups with every field are used up. It is cached whole, for
+%% at most a minute, and each read of it fails again, so the error is made here,
+%% where an answer leaves the client, and never stored.
+capped({ok, #{cap_reached := true} = Result}) ->
+    {error, internetdata_error:capped(Result)};
+capped(Answer) ->
+    Answer.
+
 fetch(Client, Addr, Agent, Options) ->
     Path = <<"/", (internetdata_http:escape(Addr))/binary>>,
     Retries = maps:get(retries, Options, maps:get(retries, Client)),
@@ -1189,7 +1214,7 @@ lookup_shape() ->
               {<<"location">>, Location, true}, {<<"asn">>, Asn, true}, {<<"company">>, Company, plan},
               {<<"hostname">>, string, true}, {<<"abuse">>, Abuse, plan}, {<<"whois">>, Whois, false},
               {<<"rwhois">>, Rwhois, false}, {<<"hosted_domains">>, Hosted, false},
-              {<<"user_agent">>, UserAgent, false}, {<<"trial_expired">>, boolean, false},
+              {<<"user_agent">>, UserAgent, false},
               {<<"cap_reached">>, boolean, false}]}.
 
 asn_shape() ->
@@ -1210,7 +1235,7 @@ asn_shape() ->
               {<<"downstreams">>, {list, integer}, false},
               {<<"hosted_domains">>, {object, [{<<"total">>, integer, true},
                                                {<<"domains">>, {list, string}, false}]}, false},
-              {<<"trial_expired">>, boolean, false}, {<<"cap_reached">>, boolean, false}]}.
+              {<<"cap_reached">>, boolean, false}]}.
 
 domain_shape() ->
     Address = {object, [{<<"ip">>, string, true}, {<<"last_seen">>, date, true}]},
@@ -1242,7 +1267,7 @@ domain_shape() ->
               {<<"cohosted_domains">>, Cohosted, false}, {<<"ip_ranges">>, Ranges, false},
               {<<"disposable">>, Disposable, false}, {<<"web">>, Web, false},
               {<<"redirects">>, Referrers, false}, {<<"backlinks">>, Referrers, false},
-              {<<"trial_expired">>, boolean, false}, {<<"cap_reached">>, boolean, false}]}.
+              {<<"cap_reached">>, boolean, false}]}.
 
 %% An address answer's `asn', which a domain answer's `hosting' carries for each
 %% of its addresses. Its `type' is a paid plan's or a free key's full answers'.

@@ -1,7 +1,7 @@
 %% @doc Why a request failed, and whether trying it again could ever help.
 -module(internetdata_error).
 
--export([from_response/3, from_entry/2, from_transport/1, from_oauth/4, local_expiry/0]).
+-export([from_response/3, from_entry/2, from_transport/1, from_oauth/4, local_expiry/0, capped/1]).
 
 -export_type([kind/0, error/0]).
 
@@ -35,7 +35,10 @@
     status => 100..599,
     retry_after => non_neg_integer(),
     error_code => binary(),
-    error_description => binary()
+    error_description => binary(),
+    %% On the `quota_exceeded' of a capped answer alone: the answer, with the basics.
+    result => internetdata_result:result() | internetdata_result:asn_result()
+              | internetdata_result:domain_result()
 }.
 
 %% @doc Classify a non-2xx response.
@@ -51,6 +54,18 @@ from_response(Status, Headers, Body) ->
 -spec from_entry(100..599, binary()) -> error().
 from_entry(Status, Message) when is_integer(Status), is_binary(Message) ->
     classify(Status, undefined, Message).
+
+%% @doc A capped answer as the error it is: the organization's lookups with every
+%% field are used up, and the answer in hand has the basics. Status 200, since the
+%% API answered, and never retryable, since asking again changes nothing until the
+%% UTC day ends, a plan changes or the cap is raised. The message names no figure
+%% and no plan.
+-spec capped(internetdata_result:result() | internetdata_result:asn_result()
+             | internetdata_result:domain_result()) -> error().
+capped(Result) ->
+    #{kind => quota_exceeded, retryable => false, status => 200,
+      message => <<"this organization's lookups with every field are used up; this answer has the basics">>,
+      result => Result}.
 
 %% @doc The authorization server refusing an OAuth request: the ordinary error for
 %% its status, plus the RFC 6749 `error' code, and never retryable, because every

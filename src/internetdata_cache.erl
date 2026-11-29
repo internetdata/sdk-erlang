@@ -32,7 +32,7 @@
 -type outcome() :: answer() | retry.
 
 -define(FLIGHT_TAG, '$internetdata_flight').
-%% The longest an answer with `trial_expired' or `cap_reached' true is held.
+%% The longest an answer with `cap_reached' true is held.
 -define(REDUCED_TTL_MS, 60000).
 
 -record(state, {entries :: ets:table(), order :: ets:table(), max :: pos_integer(),
@@ -307,10 +307,10 @@ store(State, Ip, Result, ExpiresAt) ->
     evict(State),
     State#state{seq = Seq}.
 
-%% A reduced answer, a free key's past its full answers for the day or a reached cap's, ends with
-%% the UTC day, a plan change or a raised cap, so it stays a minute at most rather than the TTL. It
-%% is still cached, or a busy process would send every repeat of an address to the API.
-life_ms(#{trial_expired := true}, TtlMs) -> min(TtlMs, ?REDUCED_TTL_MS);
+%% A capped answer, a free key's past its full answers for the day or a paid key's past its quota or
+%% cap, ends with the UTC day, a plan change or a raised cap, so it stays a minute at most rather
+%% than the TTL. It is still cached, or a busy process would send every repeat of an address to the
+%% API; each read of it is a `quota_exceeded' error again.
 life_ms(#{cap_reached := true}, TtlMs) -> min(TtlMs, ?REDUCED_TTL_MS);
 life_ms(_Result, TtlMs) -> TtlMs.
 

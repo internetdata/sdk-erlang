@@ -98,18 +98,49 @@ bogon_is_answered_locally_in_the_widest_shape_test() ->
     internetdata_stub:stop(Stub).
 
 %% Absent means "not in your plan", a paid member inside a shared object
-%% included, and is a different answer from present-and-false.
+%% included, and is a different answer from present-and-false. A case whose answer
+%% has `cap_reached' true is the call's `quota_exceeded' error, and the answer it
+%% carries as `result' is what `expect.result' describes.
 lookup_preserves_absent_versus_false_test_() ->
     [{binary_to_list(Name), fun() -> assert_shape(Case) end}
      || #{<<"name">> := Name} = Case <- corpus(<<"lookup">>)].
 
 assert_shape(#{<<"call">> := Call, <<"target">> := Target, <<"status">> := Status, <<"body">> := Body,
-               <<"expect">> := Expect}) ->
+               <<"expect">> := Expect} = Case) ->
     {Path, Lookup} = lookup_call(Call, Target),
     Stub = internetdata_stub:start(#{Path => #{status => Status, body => Body}}),
     Client = internetdata:new(#{http => internetdata_stub:http(Stub)}),
-    {ok, Result} = Lookup(Client),
+    Answers = [Lookup(Client) || _ <- lists:seq(1, maps:get(<<"repeat">>, Case, 1))],
+    case maps:find(<<"raises">>, Expect) of
+        {ok, Raises} ->
+            %% Every call raises, the first fresh and the rest from the cache, each with the answer.
+            [begin
+                 {error, Error} = Answer,
+                 assert_raises(Raises, Error),
+                 assert_answer(Call, Body, maps:get(<<"result">>, Expect), maps:get(result, Error))
+             end || Answer <- Answers];
+        error ->
+            [begin
+                 {ok, Result} = Answer,
+                 assert_answer(Call, Body, Expect, Result)
+             end || Answer <- Answers]
+    end,
+    ?assertEqual(maps:get(<<"httpRequests">>, Expect, 1), internetdata_stub:calls(Stub)),
+    internetdata:close(Client),
+    internetdata_stub:stop(Stub).
 
+assert_raises(#{<<"kind">> := Kind, <<"retryable">> := Retryable, <<"status">> := Status,
+                <<"message">> := Message}, Error) ->
+    ?assertEqual(atom(Kind), maps:get(kind, Error)),
+    ?assertEqual(Retryable, maps:get(retryable, Error)),
+    ?assertEqual(Status, maps:get(status, Error)),
+    ?assertEqual(Message, maps:get(message, Error)).
+
+%% What an answer holds: `present' as served, `objects' decoded, `empty' ones empty, every
+%% `absent' member a missing key, and each `absentIn' member missing from its object. A member the
+%% plan does not answer is a missing key with no exception: no flag reads false, no `type' empty,
+%% and no `company' or `abuse' an empty map.
+assert_answer(Call, Body, Expect, Result) ->
     maps:foreach(fun(K, V) ->
         ?assertEqual({K, V}, {K, maps:get(atom(K), Result, missing)})
     end, maps:get(<<"present">>, Expect)),
@@ -122,34 +153,14 @@ assert_shape(#{<<"call">> := Call, <<"target">> := Target, <<"status">> := Statu
              false -> ?assertEqual({K, decoded(Call, K, maps:get(K, Body))}, {K, Got})
          end
      end || K <- maps:get(<<"objects">>, Expect)],
-    %% The whole point of the corpus: a plan-gated member the server did not send
-    %% must be ABSENT, which is a different answer from present-and-false. The held
-    %% flags, `company' and `abuse' are the exception: they keep their non-optional public
-    %% type until the next major, so an absent flag reads false and an absent object its
-    %% required members empty, and `raw' still shows each unsent.
-    Held = [{atom_to_binary(F), false} || F <- internetdata_stub:held_flags()]
-        ++ [{atom_to_binary(O), Blank} || O := Blank <- internetdata_stub:held_objects()],
-    [case lists:keyfind(K, 1, Held) of
-         {K, Reads} ->
-             ?assertEqual({K, {ok, Reads}}, {K, maps:find(atom(K), Result)}),
-             ?assertNot(maps:is_key(K, maps:get(raw, Result)), K);
-         false ->
-             ?assertEqual({K, error}, {K, maps:find(atom(K), Result)})
+    [begin
+         ?assertEqual({K, error}, {K, maps:find(atom(K), Result)}),
+         ?assertNot(maps:is_key(K, maps:get(raw, Result, #{})), K)
      end || K <- maps:get(<<"absent">>, Expect)],
-    %% `asn.type' is held the same way: empty in the result, unsent in `raw'.
     maps:foreach(fun(Obj, Keys) ->
         Got = maps:get(atom(Obj), Result),
-        [case {Obj, K} of
-             {<<"asn">>, <<"type">>} ->
-                 ?assertEqual({Obj, K, {ok, <<>>}}, {Obj, K, maps:find(atom(K), Got)}),
-                 ?assertNot(maps:is_key(K, maps:get(Obj, maps:get(raw, Result))), K);
-             _ ->
-                 ?assertEqual({Obj, K, error}, {Obj, K, maps:find(atom(K), Got)})
-         end || K <- Keys]
-    end, maps:get(<<"absentIn">>, Expect, #{})),
-    ?assertEqual(1, internetdata_stub:calls(Stub)),
-    internetdata:close(Client),
-    internetdata_stub:stop(Stub).
+        [?assertEqual({Obj, K, error}, {Obj, K, maps:find(atom(K), Got)}) || K <- Keys]
+    end, maps:get(<<"absentIn">>, Expect, #{})).
 
 lookup_call(<<"lookup">>, Ip) ->
     {Ip, fun(Client) -> internetdata:lookup(Client, Ip) end};
@@ -164,7 +175,6 @@ emptiness(Got) -> {not_empty, Got}.
 %% An AS answer's `whois' is keyed by the registry's own field names, so it is
 %% handed back as the wire carried it.
 decoded(<<"lookupAsn">>, <<"whois">>, Wire) -> Wire;
-decoded(<<"lookup">>, <<"asn">>, Wire) -> maps:merge(#{type => <<>>}, atoms(Wire));
 decoded(_Call, _Member, Wire) -> atoms(Wire).
 
 %% The wire's names as the atoms the result carries, at every depth.
@@ -317,6 +327,38 @@ an_entry_error_is_classified_by_its_status_test() ->
          {error, #{kind := Kind}} = maps:get(K, Got),
          ?assertEqual(binary_to_atom(V), Kind)
      end || K := V <- maps:get(<<"errorKinds">>, Expect)],
+    ?assertEqual(maps:get(<<"httpRequests">>, Expect), internetdata_stub:calls(Stub)),
+    internetdata:close(Client),
+    internetdata_stub:stop(Stub).
+
+%% An entry answered with `cap_reached' true is that address's `quota_exceeded' error, with its answer
+%% as `result', and the batch returns with every other address answered. Never retried per entry, and
+%% a second batch inside the minute reads it from the cache and gets the same error with no request.
+a_capped_batch_entry_raises_and_the_batch_returns_test() ->
+    assert_capped_entry(<<"a-capped-entry-raises-and-the-batch-returns">>).
+
+a_capped_batch_entry_from_the_cache_raises_again_test() ->
+    assert_capped_entry(<<"a-capped-entry-cache-hit-raises-again">>).
+
+assert_capped_entry(Name) ->
+    #{<<"serve">> := Serve, <<"input">> := Input, <<"expect">> := Expect} = Case = case_of(<<"batch">>, Name),
+    Routes = maps:merge(answers(Input), maps:from_list([{Ip, #{body => Body}} || Ip := Body <- Serve])),
+    Stub = internetdata_stub:start(Routes),
+    Client = internetdata:new(#{http => internetdata_stub:http(Stub), retries => 3}),
+    Runs = [internetdata:lookup_batch(Client, Input) || _ <- lists:seq(1, maps:get(<<"repeat">>, Case, 1))],
+    ErrorKeys = maps:get(<<"errorKeys">>, Expect),
+    [begin
+         ?assertEqual(lists:sort(maps:get(<<"keys">>, Expect)), lists:sort(maps:keys(Got))),
+         [begin
+              {error, Error} = maps:get(K, Got),
+              assert_raises(maps:get(K, maps:get(<<"errorRaises">>, Expect)), Error),
+              #{<<"present">> := Present} = maps:get(K, maps:get(<<"errorResults">>, Expect)),
+              maps:foreach(fun(Member, Value) ->
+                  ?assertEqual({K, Member, Value}, {K, Member, maps:get(atom(Member), maps:get(result, Error), missing)})
+              end, Present)
+          end || K <- ErrorKeys],
+         [?assertMatch({ok, _}, maps:get(K, Got)) || K <- maps:get(<<"keys">>, Expect) -- ErrorKeys]
+     end || Got <- Runs],
     ?assertEqual(maps:get(<<"httpRequests">>, Expect), internetdata_stub:calls(Stub)),
     internetdata:close(Client),
     internetdata_stub:stop(Stub).
