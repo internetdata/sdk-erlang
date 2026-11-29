@@ -14,9 +14,9 @@
 %% dataset column.
 %%
 %% <b>Absent is not false.</b> A key that is ABSENT from a lookup answer is one
-%% your plan does not include, the paid members inside a shared object
-%% (`location', `asn', `company', `abuse') included. It never means "we could
-%% not check", so an absent key and `false' are genuinely different answers, and
+%% your plan does not include, the paid members inside `location' and `asn'
+%% included. It never means "we could not check", so an absent key and `false' are
+%% genuinely different answers, and
 %% `maps:get(is_hosting, Result, undefined)' is how you tell them apart. A detail
 %% map that is present but empty (`#{}', Web IP's `[]') means the flag above it
 %% is false. `raw' holds the answer as the wire carried it.
@@ -25,7 +25,9 @@
 %% `is_smtp', `is_web', `is_dns_resolver' and `is_bittorrent' are always in the map, `false'
 %% on a plan that does not answer them (`is_bot' is absent there, as it was typed). Whether
 %% the plan answered one is `maps:is_key(&lt;&lt;"is_ssh"&gt;&gt;, maps:get(raw, Result))'. The same goes for
-%% `type' in `asn': an empty binary there where the plan does not answer it, as a bogon's is.
+%% `type' in `asn': an empty binary there where the plan does not answer it, as a bogon's is. So do
+%% `company' and `abuse', which a lookup without a key does not carry: each is a map holding its
+%% required members empty (`name' and `domain', `email'), and `raw' shows what the API sent.
 -module(internetdata_result).
 
 -export([from_wire/1, bogon/1, asn/1, domain/1, entitlement/1]).
@@ -412,15 +414,19 @@
 %%
 %% Folding over what the body HAS is what preserves absent-versus-false: a key
 %% the server did not send cannot appear in the fold, so no plan-gated member
-%% can be invented as `false'. The seven flags `:=' in `result()' are the exception.
+%% can be invented as `false'. The seven flags, `company' and `abuse' that `result()' types `:='
+%% are the exception.
 -spec from_wire(map()) -> result().
 from_wire(Body) when is_map(Body) ->
-    maps:merge(maps:from_keys(held(), false), (decode(lookup, Body))#{raw => Body}).
+    maps:merge(held(), (decode(lookup, Body))#{raw => Body}).
 
-%% Only a paid plan or the trial answers these, but `result()' types them `:=', so they are held at
-%% that type until the next major: Unlimited reads false for each, and `raw' tells it apart.
+%% Only a paid plan or a free key's full answers carry these, but `result()' types them `:=', so they
+%% are held at that type until the next major: a lookup without them reads false for each flag and
+%% an object with its required members empty, and `raw' tells it apart.
 held() ->
-    [is_carrier, is_satellite, is_ssh, is_smtp, is_web, is_dns_resolver, is_bittorrent].
+    Flags = [is_carrier, is_satellite, is_ssh, is_smtp, is_web, is_dns_resolver, is_bittorrent],
+    (maps:from_keys(Flags, false))#{company => #{name => <<>>, domain => <<>>},
+                                    abuse => #{email => <<>>}}.
 
 %% @doc The answer a bogon gets, in the full shape the API serves on a paid plan:
 %% every flag false, every detail empty (Web IP's list empty), every key of
@@ -502,8 +508,8 @@ checksums(Wire) ->
 downloads(Wire) when is_list(Wire) ->
     [decode(download, Entry) || Entry <- Wire, is_map(Entry)].
 
-%% An address's `asn' is typed with a `type', which only a paid plan or the trial answers: it is held
-%% at that type until the next major, empty where the plan does not answer it.
+%% An address's `asn' is typed with a `type', which only a paid plan or a free key's full answers
+%% carry: it is held at that type until the next major, empty where the plan does not answer it.
 decode(asn, Wire) when is_map(Wire) ->
     maps:merge(#{type => <<>>}, members(asn, Wire));
 decode(Context, Wire) when is_map(Wire) ->

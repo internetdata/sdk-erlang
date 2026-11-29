@@ -11,7 +11,7 @@
 -module(internetdata_stub).
 
 -export([start/1, start/2, stop/1, http/1, calls/1, peak/1, headers_seen/1, request/2, answer/1,
-         paid_flags/0, held_flags/0]).
+         paid_flags/0, held_flags/0, held_objects/0]).
 
 start(Routes) ->
     start(Routes, 0).
@@ -38,8 +38,8 @@ peak(Pid) ->
 headers_seen(Pid) ->
     lists:reverse(ask(Pid, {stat, headers})).
 
-%% @doc An Unlimited answer for an address: the members every plan answers, each
-%% empty or false.
+%% @doc The free plan's answer for an address, with no key: the basics, each empty or false. It carries
+%% no `company' and no `abuse', which a free key's full answers and a paid plan's do.
 answer(Ip) ->
     Location = maps:from_keys([<<"continent">>, <<"continent_name">>, <<"country">>, <<"country_name">>,
                                <<"timezone">>, <<"currency_code">>, <<"currency_name">>,
@@ -47,10 +47,9 @@ answer(Ip) ->
     Flags = maps:from_keys([<<"is_bogon">>, <<"is_tor">>, <<"is_relay">>, <<"is_anycast">>], false),
     Flags#{<<"ip">> => Ip, <<"tor">> => #{}, <<"relay">> => #{}, <<"location">> => Location,
            <<"asn">> => #{<<"asn">> => 0, <<"name">> => <<>>, <<"domain">> => <<>>, <<"prefix">> => <<>>},
-           <<"company">> => #{<<"name">> => <<>>, <<"domain">> => <<>>},
-           <<"hostname">> => <<>>, <<"abuse">> => #{<<"email">> => <<>>}}.
+           <<"hostname">> => <<>>}.
 
-%% @doc The eight flags a paid plan or the trial answers and Unlimited does not.
+%% @doc The eight flags a paid plan or a free key's full answers carry and the basics do not.
 paid_flags() ->
     maps:from_keys([<<"is_bot">>, <<"is_carrier">>, <<"is_satellite">>, <<"is_ssh">>, <<"is_smtp">>,
                     <<"is_web">>, <<"is_dns_resolver">>, <<"is_bittorrent">>], false).
@@ -59,6 +58,11 @@ paid_flags() ->
 %% major, so a plan that does not answer one reads false. `is_bot' is typed `=>' and reads absent.
 held_flags() ->
     [is_carrier, is_satellite, is_ssh, is_smtp, is_web, is_dns_resolver, is_bittorrent].
+
+%% @doc The objects `result()' types `:=' that the basics do not carry: held at that type until the next
+%% major, each holding its required members empty.
+held_objects() ->
+    #{company => #{name => <<>>, domain => <<>>}, abuse => #{email => <<>>}}.
 
 request(Pid, #{url := Url, headers := Headers} = Request) ->
     Ref = make_ref(),

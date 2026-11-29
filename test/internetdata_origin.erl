@@ -145,7 +145,7 @@ body(Socket, Length) ->
         {error, _} -> <<>>
     end.
 
-%% A batch is answered from the addresses in its body, each one an Unlimited
+%% A batch is answered from the addresses in its body, each one the basics'
 %% answer.
 respond_batch(Socket, Body) ->
     Ips = try json:decode(Body) of

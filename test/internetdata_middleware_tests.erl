@@ -57,7 +57,7 @@ enriches_without_blocking_when_no_condition_is_configured_test() ->
     internetdata_stub:stop(Stub).
 
 %% An upper bound is met by a zero, so only it tells an absent member from its zero
-%% value: Unlimited's answer carries no latitude and no resproxy.
+%% value: the basics carry no latitude and no resproxy.
 an_upper_bound_on_a_member_the_answer_does_not_carry_never_matches_test() ->
     Result = internetdata_result:from_wire(internetdata_stub:answer(?PUBLIC_IP)),
     [?assertNot(internetdata_condition:matches(Condition, Result))
@@ -172,7 +172,7 @@ a_missing_member_warns_once_or_fails_on_request_test() ->
     internetdata_stub:stop(Stub).
 
 %% The AS's `type' is a paid plan's: an answer that carries it is judged by it, and one without it,
-%% Unlimited's, is a plan gap reported by its path, whatever the condition names beside it.
+%% the basics', is a plan gap reported by its path, whatever the condition names beside it.
 an_asn_type_condition_judges_a_served_type_and_reports_an_absent_one_test() ->
     Options = #{ip_selector => fixed(?PUBLIC_IP), block_condition => #{asn => #{type => <<"hosting">>}},
                 on_missing_field => error},
@@ -186,6 +186,30 @@ an_asn_type_condition_judges_a_served_type_and_reports_an_absent_one_test() ->
     {ok, Lenient} = core(Free, Options#{on_missing_field => ignore}),
     ?assertMatch({ok, #{blocked := false}}, internetdata_middleware:evaluate(Lenient, view(undefined, #{}))),
     internetdata_stub:stop(Free).
+
+%% `company' and `abuse' are no part of the basics: an answer that carries one is judged by it, and one
+%% the wire sent without it is a plan gap reported by the OBJECT's name, which never matches and never
+%% throws under `ignore', though the result reads the object empty.
+a_condition_on_company_or_abuse_judges_a_served_object_and_reports_an_absent_one_test_() ->
+    [{atom_to_list(Object), fun() ->
+         Options = #{ip_selector => fixed(?PUBLIC_IP), block_condition => #{Object => Condition},
+                     on_missing_field => error},
+         {Paid, PaidCore} = serving(#{atom_to_binary(Object) => Served}, Options),
+         ?assertMatch({ok, #{blocked := true}}, internetdata_middleware:evaluate(PaidCore, view(undefined, #{}))),
+         internetdata_stub:stop(Paid),
+         {Free, FreeCore} = serving(#{}, Options),
+         ?assertMatch({error, {missing_members, [Name], _}},
+                      internetdata_middleware:evaluate(FreeCore, view(undefined, #{}))),
+         {ok, Lenient} = core(Free, Options#{on_missing_field => ignore}),
+         ?assertMatch({ok, #{blocked := false, result := #{Object := _}}},
+                      internetdata_middleware:evaluate(Lenient, view(undefined, #{}))),
+         internetdata_stub:stop(Free)
+     end} || {Object, Condition, Served} <- [
+                {company, #{type => <<"hosting">>},
+                 #{<<"name">> => <<"M247">>, <<"domain">> => <<"m247.ro">>, <<"type">> => <<"hosting">>}},
+                {abuse, #{phone => <<"+40 21 000 0000">>},
+                 #{<<"email">> => <<"abuse@m247.ro">>, <<"phone">> => <<"+40 21 000 0000">>}}],
+            Name <- [atom_to_binary(Object)]].
 
 an_unresolvable_address_warns_and_does_not_block_test() ->
     Stub = internetdata_stub:start(#{}),
@@ -274,7 +298,7 @@ a_nil_key_builds_a_keyless_client_and_warns_once_test() ->
     internetdata_middleware:close(Core).
 
 %% A served answer carries every member the spec requires, so a test's own members
-%% go over Unlimited's answer rather than standing alone.
+%% go over the basics' answer rather than standing alone.
 serving(Body, Options) ->
     Stub = internetdata_stub:start(
         #{?PUBLIC_IP => #{status => 200, body => maps:merge(internetdata_stub:answer(?PUBLIC_IP), Body)}}

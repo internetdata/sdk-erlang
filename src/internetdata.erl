@@ -114,10 +114,10 @@ new() ->
 
 %% @doc Build a client.
 %%
-%% `api_key' is optional: without one a lookup is on Unlimited, the free plan,
-%% answering `ip', `is_bogon', the Tor and relay members, InternetData's own
-%% flags, `location', `asn', `company', `hostname' and `abuse' with no daily or
-%% monthly cap. A batch needs a key on a paid plan, and the database endpoints a
+%% `api_key' is optional: without one a lookup answers the basics, `ip', `is_bogon',
+%% the Tor and relay members, `is_anycast', `location', `asn' and `hostname'. A free
+%% key answers every field on its organization's first lookups each UTC day, then the
+%% basics. A batch needs a key on a paid plan, and the database endpoints a
 %% key with the `db.download' scope. Without one no `authorization' header is
 %% sent at all, and the `oauth_*' functions never send one. An empty or blank key
 %% is no key, and so are `false', which is what
@@ -215,7 +215,7 @@ lookup(Client, Ip) ->
 %% total.
 %%
 %% `user_agent' in `Options' sends the `User-Agent' of the request you are
-%% deciding on. With every field (a paid plan, or the trial) the answer then
+%% deciding on. With every field (a paid plan, or a free key's full answers) the answer then
 %% carries `user_agent': the agent it names, its kind, and whether this address
 %% bears it out (`verdict' is `verified', `spoofed', `unverifiable' or
 %% `not_bot'). An empty agent is none, and one past 1024 characters is sent
@@ -327,7 +327,7 @@ my_entitlement(Client) ->
 %%
 %% Usage counts against the ALLOWANCE WINDOW - on a paid plan the anniversary
 %% of the subscription, not the calendar month and not the billing period, and
-%% on the free plan its trial - and it is the same number a lookup is gated
+%% on the free plan the UTC day - and it is the same number a lookup is gated
 %% on. `hard_limit' is `null' when we never stop serving, which is not the
 %% same as a limit of zero.
 %%
@@ -1095,8 +1095,8 @@ download() ->
 %% The lookup answers' shapes, by the same rule. A detail is `{}' under a false
 %% flag, and the spec requires none of its members; a plan's own members are
 %% optional within the objects every answer carries, which are always whole.
-%% `plan' marks the eight flags and the AS's `type', which only a paid plan or the trial answers:
-%% absent, never null.
+%% `plan' marks the eight flags, the AS's `type', and an address's `company' and `abuse', which
+%% only a paid plan or a free key's full answers carry: absent, never null.
 %% Every seen day is a `date' (spec 2026.11.23) but three that may be empty:
 %% `pubproxy.last_usable', `bittorrent.last_reachable' and a domain's `web.last_seen'.
 lookup_shape() ->
@@ -1186,8 +1186,8 @@ lookup_shape() ->
               {<<"bot">>, Bot, false}, {<<"carrier">>, Carrier, false}, {<<"satellite">>, Satellite, false}, {<<"ssh">>, Ssh, false},
               {<<"smtp">>, Smtp, false}, {<<"web">>, {list, Web}, false},
               {<<"dns_resolver">>, DnsResolver, false}, {<<"bittorrent">>, BitTorrent, false},
-              {<<"location">>, Location, true}, {<<"asn">>, Asn, true}, {<<"company">>, Company, true},
-              {<<"hostname">>, string, true}, {<<"abuse">>, Abuse, true}, {<<"whois">>, Whois, false},
+              {<<"location">>, Location, true}, {<<"asn">>, Asn, true}, {<<"company">>, Company, plan},
+              {<<"hostname">>, string, true}, {<<"abuse">>, Abuse, plan}, {<<"whois">>, Whois, false},
               {<<"rwhois">>, Rwhois, false}, {<<"hosted_domains">>, Hosted, false},
               {<<"user_agent">>, UserAgent, false}, {<<"trial_expired">>, boolean, false},
               {<<"cap_reached">>, boolean, false}]}.
@@ -1245,7 +1245,7 @@ domain_shape() ->
               {<<"trial_expired">>, boolean, false}, {<<"cap_reached">>, boolean, false}]}.
 
 %% An address answer's `asn', which a domain answer's `hosting' carries for each
-%% of its addresses. Its `type' is a paid plan's.
+%% of its addresses. Its `type' is a paid plan's or a free key's full answers'.
 asn_member_shape() ->
     {object, [{<<"asn">>, integer, true}, {<<"name">>, string, true}, {<<"domain">>, string, true},
               {<<"type">>, string, plan}, {<<"prefix">>, string, true},

@@ -11,6 +11,8 @@
 -define(DOWNLOAD_PATH, <<"/api/v2/database/download">>).
 -define(LIST_PATH, <<"/api/v2/database/list">>).
 -define(LOOKUP_PATH, <<"/1.1.1.1">>).
+-define(ASN_PATH, <<"/asn/9009">>).
+-define(DOMAIN_PATH, <<"/domain/example.com">>).
 
 is_bogon_test_() ->
     [{binary_to_list(<<Ip/binary, " (", Why/binary, ")">>),
@@ -122,12 +124,14 @@ assert_shape(#{<<"call">> := Call, <<"target">> := Target, <<"status">> := Statu
      end || K <- maps:get(<<"objects">>, Expect)],
     %% The whole point of the corpus: a plan-gated member the server did not send
     %% must be ABSENT, which is a different answer from present-and-false. The held
-    %% flags are the exception: they keep their non-optional public type until the
-    %% next major, so an absent one reads false, and `raw' still shows it unsent.
-    Held = [atom_to_binary(F) || F <- internetdata_stub:held_flags()],
-    [case lists:member(K, Held) of
-         true ->
-             ?assertEqual({K, {ok, false}}, {K, maps:find(atom(K), Result)}),
+    %% flags, `company' and `abuse' are the exception: they keep their non-optional public
+    %% type until the next major, so an absent flag reads false and an absent object its
+    %% required members empty, and `raw' still shows each unsent.
+    Held = [{atom_to_binary(F), false} || F <- internetdata_stub:held_flags()]
+        ++ [{atom_to_binary(O), Blank} || O := Blank <- internetdata_stub:held_objects()],
+    [case lists:keyfind(K, 1, Held) of
+         {K, Reads} ->
+             ?assertEqual({K, {ok, Reads}}, {K, maps:find(atom(K), Result)}),
              ?assertNot(maps:is_key(K, maps:get(raw, Result)), K);
          false ->
              ?assertEqual({K, error}, {K, maps:find(atom(K), Result)})
@@ -175,13 +179,14 @@ atoms(Wire) ->
 %% different handlers, and only one of them was ever going to be exercised by
 %% accident. A 404 that reads as a retryable server_error is the specific drift
 %% this corpus exists to catch: three of the four VPNDetection SDKs shipped it.
-%% Every case runs against a lookup and the database calls alike: a lookup
+%% Every case runs against an address, AS and domain lookup and the database calls alike: a lookup
 %% refusal's message is its `error', a database refusal's its `rc'.
 errors_are_classified_by_range_and_by_retry_after_test_() ->
     [{binary_to_list(<<Name/binary, " via ", Path/binary>>),
       fun() -> assert_error(Path, Call, Case) end}
      || #{<<"name">> := Name} = Case <- corpus(<<"errors">>),
-        {Path, Call} <- [{?LOOKUP_PATH, fun lookup/1}, {?METADATA_PATH, fun metadata/1},
+        {Path, Call} <- [{?LOOKUP_PATH, fun lookup/1}, {?ASN_PATH, fun lookup_asn/1},
+                         {?DOMAIN_PATH, fun lookup_domain/1}, {?METADATA_PATH, fun metadata/1},
                          {?DOWNLOAD_PATH, fun download_url/1}]].
 
 assert_error(Path, Call, #{<<"status">> := Status, <<"headers">> := Headers,
@@ -213,7 +218,8 @@ only_a_retryable_failure_is_attempted_again_test_() ->
     [{binary_to_list(<<Name/binary, " via ", Path/binary>>),
       {timeout, 30, fun() -> assert_attempts(Path, Call, Case) end}}
      || #{<<"name">> := Name} = Case <- corpus(<<"errors">>),
-        {Path, Call} <- [{?LOOKUP_PATH, fun lookup/1}, {?METADATA_PATH, fun metadata/1}]].
+        {Path, Call} <- [{?LOOKUP_PATH, fun lookup/1}, {?ASN_PATH, fun lookup_asn/1},
+                         {?DOMAIN_PATH, fun lookup_domain/1}, {?METADATA_PATH, fun metadata/1}]].
 
 assert_attempts(Path, Call, #{<<"status">> := Status, <<"headers">> := Headers, <<"body">> := Body,
                               <<"expect">> := Expect}) ->
@@ -498,6 +504,12 @@ family(Base, Standing, LicenseType) ->
 
 lookup(Client) ->
     internetdata:lookup(Client, <<"1.1.1.1">>).
+
+lookup_asn(Client) ->
+    internetdata:lookup_asn(Client, 9009).
+
+lookup_domain(Client) ->
+    internetdata:lookup_domain(Client, <<"example.com">>).
 
 metadata(Client) ->
     internetdata:database_metadata(Client, <<"bogon_ip_v1">>).

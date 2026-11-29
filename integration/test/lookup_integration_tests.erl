@@ -14,7 +14,7 @@
 -define(PROBE, <<"1.1.1.1">>).
 -define(OTHER, <<"8.8.8.8">>).
 
-a_lookup_without_a_key_answers_unlimiteds_shape_test_() ->
+a_lookup_without_a_key_answers_the_basics_test_() ->
     each_env(fun(Env) ->
         {Client, Recorder} = keyless(Env),
 
@@ -24,10 +24,12 @@ a_lookup_without_a_key_answers_unlimiteds_shape_test_() ->
         ?assertEqual(false, maps:get(is_bogon, Result)),
         ?assert(is_boolean(maps:get(is_anycast, Result))),
         [?assert(is_map(maps:get(Object, Result))) || Object <- [tor, relay, location, asn, company, abuse]],
-        %% Absent, not false: Unlimited leaves the VPN flag and the city out, so
-        %% `maps:find/2' answers `error' where a paid key's answer has them.
+        %% Absent, not false: the basics leave the VPN flag and the city out, so
+        %% `maps:find/2' answers `error' where a paid key's answer has them. `company'
+        %% and `abuse' are held empty in the result, and `raw' shows the wire left them out.
         ?assertEqual(error, maps:find(is_vpn, Result)),
         ?assertEqual(error, maps:find(city, maps:get(location, Result))),
+        [?assertNot(maps:is_key(Object, maps:get(raw, Result))) || Object <- [<<"company">>, <<"abuse">>]],
         ?assertNot(staging_recorder:carried_key(Recorder)),
         ?assertEqual([<<"/", ?PROBE/binary>>], staging_recorder:paths(Recorder)),
         done(Client, Recorder)
@@ -109,12 +111,12 @@ keyed() ->
 
     {ok, Answer} = internetdata:lookup(Client, ?PROBE),
     ?assert(staging_recorder:carried_key(Recorder), "the key never reached the wire"),
-    {ok, Unlimited} = internetdata:lookup(Keyless, ?PROBE),
+    {ok, Basics} = internetdata:lookup(Keyless, ?PROBE),
     {ok, Entitlement} = internetdata:my_entitlement(Client),
 
     Keys = wire_keys(Answer),
     [?assert(lists:member(Key, Keys), binary_to_list(<<"the key's answer drops ", Key/binary>>))
-     || Key <- wire_keys(Unlimited)],
+     || Key <- wire_keys(Basics)],
     ?assertMatch(#{plan := #{key := _, tier := _}, usage := #{requests := _}}, Entitlement),
     done(Client, Recorder),
     done(Keyless, KeylessRecorder).

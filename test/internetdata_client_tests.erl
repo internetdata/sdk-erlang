@@ -379,7 +379,11 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
     ] ++ [{Ip, L#{Flag => Value}} || Flag <- paid_flag_names(), Value <- [null, <<"false">>, 1]]
       ++ [{Ip, L#{<<"asn">> => Asn#{<<"type">> => Value}}} || Value <- [null, 1, true, [], #{}]]
       ++ [{<<"/domain/example.com">>, D#{<<"hosting">> => [Host#{<<"asn">> => HostAsn#{<<"type">> => Value}}]}}
-          || Value <- [null, 1, true]],
+          || Value <- [null, 1, true]]
+      ++ [{Ip, L#{Object => Value}} || Object <- [<<"company">>, <<"abuse">>], Value <- [null, 1, <<"x">>, []]]
+      ++ [{Ip, L#{<<"company">> => Company#{Member => Value}}} || Member <- [<<"name">>, <<"domain">>], Value <- [null, 1]]
+      ++ [{Ip, L#{<<"company">> => maps:remove(<<"name">>, Company)}}]
+      ++ [{Ip, L#{<<"abuse">> => (maps:get(<<"abuse">>, L))#{<<"email">> => Value}}} || Value <- [null, 1]],
     Calls = lookup_calls(),
     [begin
          Body = iolist_to_binary(json:encode(Wire)),
@@ -1603,6 +1607,66 @@ a_domain_host_asn_without_a_type_is_read_test() ->
     ?assertMatch([#{asn := #{asn := 64496, type := <<>>}}], maps:get(hosting, Result)),
     internetdata_stub:stop(Stub).
 
+%% The free plan carries neither `company' nor `abuse', so an answer without them is a real one. Each
+%% reads its required members empty, held at its `:=' type until the next major; `raw' carries the wire.
+an_answer_without_company_and_abuse_is_read_test() ->
+    Wire = internetdata_stub:answer(<<"1.1.1.1">>),
+    ?assertEqual([], [Member || Member <- [<<"company">>, <<"abuse">>], maps:is_key(Member, Wire)]),
+    Stub = internetdata_stub:start(#{<<"/1.1.1.1">> => #{body => Wire}, <<"/myip">> => #{body => Wire}}),
+    Client = internetdata:new(#{http => internetdata_stub:http(Stub), retries => 0, cache => false}),
+    [begin
+         {ok, Result} = Call(Client),
+         assert_company_and_abuse_unanswered(Result)
+     end || Call <- [fun(C) -> internetdata:lookup(C, <<"1.1.1.1">>) end, fun internetdata:my_ip/1]],
+    ?assertEqual(2, internetdata_stub:calls(Stub)),
+    internetdata_stub:stop(Stub).
+
+an_answer_without_company_and_abuse_is_read_in_a_batch_test() ->
+    Body = iolist_to_binary(json:encode(#{<<"results">> => #{
+        <<"1.1.1.1">> => internetdata_stub:answer(<<"1.1.1.1">>),
+        <<"8.8.8.8">> => internetdata_stub:answer(<<"8.8.8.8">>)}})),
+    Http = fun(_) -> {ok, #{status => 200, headers => [], body => Body}} end,
+    Client = internetdata:new(#{api_key => <<"k">>, retries => 0, http => Http, cache => false}),
+    Answers = internetdata:lookup_batch(Client, [<<"1.1.1.1">>, <<"8.8.8.8">>]),
+    ?assertEqual([<<"1.1.1.1">>, <<"8.8.8.8">>], lists:sort(maps:keys(Answers))),
+    [begin
+         {ok, Result} = maps:get(Ip, Answers),
+         assert_company_and_abuse_unanswered(Result)
+     end || Ip <- [<<"1.1.1.1">>, <<"8.8.8.8">>]].
+
+assert_company_and_abuse_unanswered(Result) ->
+    [begin
+         ?assertEqual({Name, {ok, Empty}}, {Name, maps:find(Name, Result)}),
+         ?assertNot(maps:is_key(atom_to_binary(Name), maps:get(raw, Result)))
+     end || Name := Empty <- internetdata_stub:held_objects()].
+
+%% An answer that does carry them is read as served, and a paid plan's members inside them with it.
+company_and_abuse_are_read_when_the_answer_carries_them_test() ->
+    Answered = (internetdata_stub:answer(<<"1.1.1.1">>))#{
+        <<"company">> => #{<<"name">> => <<"M247">>, <<"domain">> => <<"m247.ro">>, <<"type">> => <<"hosting">>},
+        <<"abuse">> => #{<<"email">> => <<"abuse@m247.ro">>, <<"validated">> => true}},
+    Stub = internetdata_stub:start(#{<<"/1.1.1.1">> => #{body => Answered}}),
+    {ok, Result} = internetdata:lookup(client(Stub), <<"1.1.1.1">>),
+    ?assertEqual(#{name => <<"M247">>, domain => <<"m247.ro">>, type => <<"hosting">>}, maps:get(company, Result)),
+    ?assertEqual(#{email => <<"abuse@m247.ro">>, validated => true}, maps:get(abuse, Result)),
+    internetdata_stub:stop(Stub).
+
+%% Present but null or of another type, either is that address's error alone in a batch, as is a
+%% present object short of a member of its own.
+company_or_abuse_of_the_wrong_shape_fails_that_batch_entry_alone_test() ->
+    Entry = fun(Ip, Object, Value) -> (internetdata_stub:answer(Ip))#{Object => Value} end,
+    Body = iolist_to_binary(json:encode(#{<<"results">> => #{
+        <<"1.1.1.1">> => Entry(<<"1.1.1.1">>, <<"company">>, null),
+        <<"8.8.8.8">> => Entry(<<"8.8.8.8">>, <<"abuse">>, <<"abuse@example.com">>),
+        <<"9.9.9.9">> => Entry(<<"9.9.9.9">>, <<"company">>, #{<<"name">> => <<"Quad9">>}),
+        <<"4.4.4.4">> => Entry(<<"4.4.4.4">>, <<"abuse">>, #{<<"email">> => <<"abuse@example.com">>})}})),
+    Http = fun(_) -> {ok, #{status => 200, headers => [], body => Body}} end,
+    Client = internetdata:new(#{api_key => <<"k">>, retries => 0, http => Http, cache => false}),
+    Answers = internetdata:lookup_batch(Client, [<<"1.1.1.1">>, <<"8.8.8.8">>, <<"9.9.9.9">>, <<"4.4.4.4">>]),
+    [?assertMatch({error, #{kind := server_error, status := 200}}, maps:get(Ip, Answers))
+     || Ip <- [<<"1.1.1.1">>, <<"8.8.8.8">>, <<"9.9.9.9">>]],
+    ?assertMatch({ok, #{abuse := #{email := <<"abuse@example.com">>}}}, maps:get(<<"4.4.4.4">>, Answers)).
+
 %% A flag a plan does answer is read as served, true or false.
 the_paid_flags_are_read_when_the_plan_answers_them_test() ->
     Answered = fun(Value) -> maps:merge(internetdata_stub:answer(<<"1.1.1.1">>),
@@ -1812,7 +1876,8 @@ lookup_ok() ->
                                                               <<"longitude">> => 16, <<"accuracy_radius">> => 20},
           <<"asn">> => (maps:get(<<"asn">>, Wire))#{<<"type">> => <<"hosting">>, <<"rpki_status">> => <<"valid">>,
                                                     <<"country">> => <<"AT">>},
-          <<"company">> => (maps:get(<<"company">>, Wire))#{<<"type">> => <<"hosting">>, <<"country">> => <<"AT">>},
+          <<"company">> => #{<<"name">> => <<>>, <<"domain">> => <<>>, <<"type">> => <<"hosting">>,
+                             <<"country">> => <<"AT">>},
           <<"abuse">> => #{<<"email">> => <<"a@example.com">>, <<"phone">> => <<>>, <<"validated">> => false},
           <<"whois">> => #{<<"id">> => <<"i">>, <<"name">> => <<"n">>, <<"org">> => <<"o">>,
                            <<"country">> => <<"AT">>, <<"status">> => <<"s">>, <<"source">> => <<"ripe">>,
