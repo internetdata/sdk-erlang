@@ -14,11 +14,11 @@ It tells you what every database InternetData publishes says about an IP address
 {deps, [internetdata]}.
 ```
 
-Requires Erlang/OTP 27 or newer. There are no runtime dependencies: everything the client needs is in OTP. From Elixir, add `{:internetdata, "~> 1.25"}` to your `mix.exs` deps and call it as `:internetdata`.
+Requires Erlang/OTP 27 or newer. There are no runtime dependencies: everything the client needs is in OTP. From Elixir, add `{:internetdata, "~> 2.0"}` to your `mix.exs` deps and call it as `:internetdata`.
 
 ## Usage
 
-**No API key needed to try it.** A lookup with no key answers the basics: `ip`, `is_bogon`, Tor and relay detection, country-level `location`, `asn` without its `type`, `is_anycast` and the reverse-DNS `hostname`. A free key answers more: every field on your organization's first lookups each UTC day, then the basics. The address's company and its abuse contact are not in the basics: they come with a free key's full answers or a paid plan.
+**No API key needed to try it.** A lookup with no key answers the basics: `ip`, `is_bogon`, Tor and relay detection, country-level `location`, `asn` without its `type`, `is_anycast` and the reverse-DNS `hostname`. A free key answers more: every field on your organization's first lookups each UTC day. After those a lookup is the `quota_exceeded` error, which still carries the basics as its `result` ([below](#a-capped-answer-is-an-error)). The address's company and its abuse contact are not in the basics: they come with a free key's full answers or a paid plan.
 
 ```erlang
 Client = internetdata:new(),
@@ -109,7 +109,7 @@ maps:foreach(fun
 end, Results).
 ```
 
-Results are keyed by address, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own. Erlang maps carry no order, so iterate your own list when order matters.
+Results are keyed by address, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own. An address answered with only the basics because your organization's lookups with every field are used up is that address's `quota_exceeded` error, with its answer as `result` ([below](#a-capped-answer-is-an-error)), and the batch still returns. Erlang maps carry no order, so iterate your own list when order matters.
 
 How many chunks are in flight at once, how many times a failed chunk is retried, and how long each chunk's request may take are configurable per call:
 
@@ -145,7 +145,7 @@ Client = internetdata:new(#{cache => #{max => 50000, ttl_ms => 6 * 60 * 60 * 100
 ClientNoCache = internetdata:new(#{cache => false}).
 ```
 
-An answer with `trial_expired` or `cap_reached` true is cached for a minute at most, so a plan change or a raised cap reaches you within a minute.
+A capped answer (`cap_reached` true) is cached for a minute at most, so a plan change or a raised cap reaches you within a minute, and each lookup it answers is the `quota_exceeded` error again.
 
 The cache belongs to one client and is never shared, because two clients holding different keys are on different plans and so entitled to different fields. It is owned by a process linked to whoever called `new/1`, so a client built inside a short-lived process loses its cache when that process ends. `internetdata:close(Client)` releases it; a client built with `cache => false` starts no process at all and needs no closing.
 
@@ -191,7 +191,23 @@ end.
 
 `kind` is one of `bad_request`, `unauthorized`, `forbidden`, `rate_limited`, `quota_exceeded`, `server_error`, `network` or `io`. `status` carries the HTTP status where there was one, and `message` is the API's own: a lookup's refusal says what went wrong, and a database call's names its result code, so `NOT_LICENSED`, `LICENSE_EXPIRED` and `IP_NOT_ALLOWED` (a call from an address the key or its organization does not allow) tell you which 403 you got without having to ask us.
 
-Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit carries `Retry-After`, and retrying later works; one without it is `quota_exceeded`, such as a lookup with no key past its address's lookups for the UTC day, which a free key answers past. The library retries rate limits for you, but never `quota_exceeded`. A paid key past its overage cap gets `cap_reached` instead.
+Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit carries `Retry-After`, and retrying later works; one without it is `quota_exceeded`, such as a lookup with no key past its address's lookups for the UTC day, which a free key answers past. The library retries rate limits for you, but never `quota_exceeded`.
+
+### A capped answer is an error
+
+A key whose organization has used up its lookups with every field (a free key's for the UTC day, a paid key's quota with overage off, or its overage cap) is not refused: the API answers the basics, with `cap_reached` true, and keeps answering. So that a program does not run on without the fields it was built on, such an answer is the error `quota_exceeded` here, with `retryable` false and `status` 200, from `lookup/2,3`, `my_ip/1,2`, `lookup_asn/2,3` and `lookup_domain/2,3`, and as that address's value in a `lookup_batch/2,3`, fresh or from the cache. The answer itself is the error's `result`, so a match on it still has the basics. A bogon, and an answer without a key, are never capped. No option turns this off: match the error to carry on.
+
+```erlang
+case internetdata:lookup(Client, <<"146.70.116.130">>) of
+    {ok, Result} ->
+        maps:get(is_vpn, Result);
+    {error, #{kind := quota_exceeded, result := Basics}} ->
+        %% This organization's lookups with every field are used up; Basics has the basics.
+        maps:get(is_anycast, Basics);
+    {error, Error} ->
+        io:format("~p: ~s~n", [maps:get(kind, Error), maps:get(message, Error)])
+end.
+```
 
 ### Timeouts and retries
 
@@ -352,16 +368,13 @@ Each redirect URI must be https on a public host name, or http on a loopback add
 
 ### Absent is not false
 
-The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan or a free key's full answers carry, such as `city` and `type`; a free key's answer carries `trial_expired`, true once its organization's full answers for the UTC day are used and the answer has the basics. A paid key's carries `cap_reached`, true once its organization's overage cap is reached, when the answer has the basics and isn't billed. Fields your plan does not include are simply not in the result map. Absent means "not in your plan"; a present `false` means "we checked, and no".
-
-One exception, until the next major release: `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent` are always in the result map, and read `false` where the plan does not answer them. `maps:is_key(<<"is_ssh">>, maps:get(raw, Result))` tells whether it did. `is_bot` is simply absent there. The same goes for `type` inside `asn`: it reads an empty binary where the plan does not answer it, and `raw` tells whether it did. So do `company` and `abuse`, which a lookup with no key does not carry: each reads a map with its required members empty (`name` and `domain`, `email`), and `raw` tells whether the API sent it.
+The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan or a free key's full answers carry, such as `city` and `type`. Every answer to a key carries `cap_reached`, false while the answer has every field and true once it has only the basics, which raises `quota_exceeded` ([above](#a-capped-answer-is-an-error)). Fields your plan does not include are simply not in the result map, with no exception: not a flag read `false`, not a `type` read empty, not a `company` or `abuse` read as an empty map. Absent means "not in your plan"; a present `false` means "we checked, and no". `raw` is the answer as the API sent it.
 
 ```erlang
 maps:get(is_vpn, Result, false).          % when you only want the flag
 maps:is_key(is_vpn, Result).              % false on the basics: not in your plan
-maps:is_key(<<"company">>, maps:get(raw, Result)).   % false when the API sent none
-maps:get(trial_expired, Result, false).   % true: a free key's full answers for today are used
-maps:get(cap_reached, Result, false).     % true: a paid key is past its overage cap
+maps:is_key(company, Result).             % false when the API sent none
+maps:find(type, maps:get(asn, Result)).   % error when the plan does not answer it
 ```
 
 ## Other Libraries
