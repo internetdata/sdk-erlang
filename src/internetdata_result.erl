@@ -25,6 +25,10 @@
 %% `is_satellite', `is_ssh', `is_smtp', `is_web', `is_dns_resolver' and `is_bittorrent', the `type'
 %% inside `asn', and `company' and `abuse', which a lookup without a key or past its full answers
 %% does not carry, are each a missing key there, never `false', an empty binary or an empty map.
+%%
+%% <b>Deprecated, and still returned:</b> an address's and an AS's `hosted_domains' and a domain's
+%% `cohosted_domains' are the same objects as `reverse_ip', `reverse_asn' and a domain's `reverse_ip', which
+%% replace them. Both keys come back until the next major version: read the new one.
 -module(internetdata_result).
 
 -export([from_wire/1, bogon/1, asn/1, domain/1, entitlement/1]).
@@ -82,6 +86,7 @@
     whois => whois(),
     rwhois => rwhois(),
     hosted_domains => hosted_domains(),
+    reverse_ip => reverse_ip(),
     user_agent => user_agent(),
     cap_reached => boolean()
 }.
@@ -263,6 +268,14 @@
     total := integer(),
     domains => [binary()]
 }.
+-type reverse_ip() :: #{
+    total := integer(),
+    domains => [binary()]
+}.
+-type reverse_asn() :: #{
+    total := integer(),
+    domains => [binary()]
+}.
 -type asn_result() :: #{
     asn := integer(),
     name := binary(),
@@ -288,6 +301,7 @@
     num_downstreams => integer(),
     downstreams => [integer()],
     hosted_domains => hosted_domains(),
+    reverse_asn => reverse_asn(),
     cap_reached => boolean()
 }.
 -type asn_prefix() :: #{
@@ -316,6 +330,10 @@
     web => domain_web(),
     redirects => referring_domains(),
     backlinks => referring_domains(),
+    reverse_ip => domain_reverse_ip(),
+    reverse_ns => reverse_domains(),
+    reverse_mx => reverse_domains(),
+    company => domain_company(),
     cap_reached => boolean()
 }.
 -type domain_host() :: #{
@@ -326,6 +344,21 @@
     ip := binary(),
     total := integer(),
     domains := [binary()]
+}.
+-type domain_reverse_ip() :: #{
+    ip := binary(),
+    total := integer(),
+    domains := [binary()]
+}.
+-type reverse_domains() :: #{
+    total := integer(),
+    domains := [binary()]
+}.
+-type domain_company() :: #{
+    name := binary(),
+    domain := binary(),
+    type := binary(),
+    country := binary()
 }.
 -type domain_web() :: #{
     url := binary(),
@@ -416,7 +449,7 @@ from_wire(Body) when is_map(Body) ->
 %% @doc The answer a bogon gets, in the full shape the API serves on a paid plan:
 %% every flag false, every detail empty (Web IP's list empty), every key of
 %% `location', `asn', `company', `abuse', `whois' and `rwhois' empty or 0, no
-%% hostname and no hosted domains, and `is_bogon' true.
+%% hostname and no reverse IP domains (nor `hosted_domains', its deprecated twin), and `is_bogon' true.
 %%
 %% This is deliberately the WIDEST shape whatever your plan is, so a caller must
 %% not infer which fields they are entitled to from a bogon answer.
@@ -453,7 +486,8 @@ bogon(Ip) ->
         <<"whois">> => Whois#{<<"asn">> => 0},
         <<"rwhois">> => blank([<<"id">>, <<"name">>, <<"country">>, <<"source">>, <<"domain">>,
                                <<"abuse_email">>]),
-        <<"hosted_domains">> => #{<<"total">> => 0, <<"domains">> => []}
+        <<"hosted_domains">> => #{<<"total">> => 0, <<"domains">> => []},
+        <<"reverse_ip">> => #{<<"total">> => 0, <<"domains">> => []}
     },
     from_wire(Wire).
 
@@ -599,6 +633,7 @@ key(lookup, <<"abuse">>) -> abuse;
 key(lookup, <<"whois">>) -> whois;
 key(lookup, <<"rwhois">>) -> rwhois;
 key(lookup, <<"hosted_domains">>) -> hosted_domains;
+key(lookup, <<"reverse_ip">>) -> reverse_ip;
 key(lookup, <<"user_agent">>) -> user_agent;
 key(lookup, <<"cap_reached">>) -> cap_reached;
 key(class, <<"provider">>) -> provider;
@@ -741,6 +776,10 @@ key(rwhois, <<"domain">>) -> domain;
 key(rwhois, <<"abuse_email">>) -> abuse_email;
 key(hosted_domains, <<"total">>) -> total;
 key(hosted_domains, <<"domains">>) -> domains;
+key(reverse_ip, <<"total">>) -> total;
+key(reverse_ip, <<"domains">>) -> domains;
+key(reverse_asn, <<"total">>) -> total;
+key(reverse_asn, <<"domains">>) -> domains;
 key(asn_lookup, <<"asn">>) -> asn;
 key(asn_lookup, <<"name">>) -> name;
 key(asn_lookup, <<"country">>) -> country;
@@ -765,6 +804,7 @@ key(asn_lookup, <<"peers">>) -> peers;
 key(asn_lookup, <<"num_downstreams">>) -> num_downstreams;
 key(asn_lookup, <<"downstreams">>) -> downstreams;
 key(asn_lookup, <<"hosted_domains">>) -> hosted_domains;
+key(asn_lookup, <<"reverse_asn">>) -> reverse_asn;
 key(asn_lookup, <<"cap_reached">>) -> cap_reached;
 key(asn_prefix, <<"prefix">>) -> prefix;
 key(asn_prefix, <<"peer_count">>) -> peer_count;
@@ -789,11 +829,24 @@ key(domain_lookup, <<"disposable">>) -> disposable;
 key(domain_lookup, <<"web">>) -> web;
 key(domain_lookup, <<"redirects">>) -> redirects;
 key(domain_lookup, <<"backlinks">>) -> backlinks;
+key(domain_lookup, <<"reverse_ip">>) -> reverse_ip;
+key(domain_lookup, <<"reverse_ns">>) -> reverse_ns;
+key(domain_lookup, <<"reverse_mx">>) -> reverse_mx;
+key(domain_lookup, <<"company">>) -> company;
 key(domain_host, <<"ip">>) -> ip;
 key(domain_host, <<"asn">>) -> asn;
 key(cohosted_domains, <<"ip">>) -> ip;
 key(cohosted_domains, <<"total">>) -> total;
 key(cohosted_domains, <<"domains">>) -> domains;
+key(domain_reverse_ip, <<"ip">>) -> ip;
+key(domain_reverse_ip, <<"total">>) -> total;
+key(domain_reverse_ip, <<"domains">>) -> domains;
+key(reverse_domains, <<"total">>) -> total;
+key(reverse_domains, <<"domains">>) -> domains;
+key(domain_company, <<"name">>) -> name;
+key(domain_company, <<"domain">>) -> domain;
+key(domain_company, <<"type">>) -> type;
+key(domain_company, <<"country">>) -> country;
 key(domain_web, <<"url">>) -> url;
 key(domain_web, <<"title">>) -> title;
 key(domain_web, <<"description">>) -> description;
@@ -890,9 +943,11 @@ nested(lookup, <<"abuse">>) -> abuse;
 nested(lookup, <<"whois">>) -> whois;
 nested(lookup, <<"rwhois">>) -> rwhois;
 nested(lookup, <<"hosted_domains">>) -> hosted_domains;
+nested(lookup, <<"reverse_ip">>) -> reverse_ip;
 nested(lookup, <<"user_agent">>) -> user_agent;
 nested(asn_lookup, <<"prefixes">>) -> asn_prefix;
 nested(asn_lookup, <<"hosted_domains">>) -> hosted_domains;
+nested(asn_lookup, <<"reverse_asn">>) -> reverse_asn;
 nested(domain_lookup, <<"dns">>) -> dns;
 nested(domain_lookup, <<"hosting">>) -> domain_host;
 nested(domain_lookup, <<"cohosted_domains">>) -> cohosted_domains;
@@ -901,6 +956,10 @@ nested(domain_lookup, <<"disposable">>) -> disposable;
 nested(domain_lookup, <<"web">>) -> domain_web;
 nested(domain_lookup, <<"redirects">>) -> referring_domains;
 nested(domain_lookup, <<"backlinks">>) -> referring_domains;
+nested(domain_lookup, <<"reverse_ip">>) -> domain_reverse_ip;
+nested(domain_lookup, <<"reverse_ns">>) -> reverse_domains;
+nested(domain_lookup, <<"reverse_mx">>) -> reverse_domains;
+nested(domain_lookup, <<"company">>) -> domain_company;
 nested(domain_host, <<"asn">>) -> asn;
 nested(domain_web, <<"links">>) -> domain_web_links;
 nested(dns, <<"a">>) -> dns_address;

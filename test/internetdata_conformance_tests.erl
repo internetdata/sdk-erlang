@@ -94,6 +94,7 @@ bogon_is_answered_locally_in_the_widest_shape_test() ->
      || K <- [<<"location">>, <<"asn">>, <<"company">>, <<"abuse">>, <<"whois">>, <<"rwhois">>]],
     ?assertEqual(maps:get(<<"hostname">>, Bogon), maps:get(hostname, Result)),
     ?assertEqual(atoms(maps:get(<<"hostedDomains">>, Bogon)), maps:get(hosted_domains, Result)),
+    ?assertEqual(#{total => 0, domains => []}, maps:get(reverse_ip, Result)),
     ?assertEqual(0, internetdata_stub:calls(Stub)),
     internetdata_stub:stop(Stub).
 

@@ -303,6 +303,34 @@ a_paid_domain_answer_reads_its_hosting_web_and_referrers_test() ->
     ?assertEqual(#{total => 0, domains => []}, maps:get(backlinks, D)),
     internetdata_stub:stop(Stub).
 
+%% The reverse members and a domain's company are read with atom keys, beside the deprecated
+%% `hosted_domains' and `cohosted_domains' that are still served and read as before.
+the_reverse_members_and_a_domains_company_are_read_beside_their_deprecated_twins_test() ->
+    Address = #{<<"total">> => 23427, <<"domains">> => [<<"vetusware.com">>, <<"imgup.net">>]},
+    As = #{<<"total">> => 51759, <<"domains">> => [<<"fotopedia.com">>]},
+    Stub = internetdata_stub:start(#{
+        <<"/1.1.1.1">> => #{body => (lookup_ok())#{<<"reverse_ip">> => Address, <<"hosted_domains">> => Address}},
+        <<"/asn/9009">> => #{body => (asn_ok())#{<<"reverse_asn">> => As, <<"hosted_domains">> => As}},
+        <<"/domain/example.com">> => #{body => (domain_ok())#{<<"cohosted_domains">> => maps:get(<<"reverse_ip">>, domain_ok())}}}),
+    Client = client(Stub),
+    {ok, A} = internetdata:lookup(Client, <<"1.1.1.1">>),
+    ?assertEqual(#{total => 23427, domains => [<<"vetusware.com">>, <<"imgup.net">>]}, maps:get(reverse_ip, A)),
+    ?assertEqual(maps:get(reverse_ip, A), maps:get(hosted_domains, A)),
+    {ok, S} = internetdata:lookup_asn(Client, 9009),
+    ?assertEqual(#{total => 51759, domains => [<<"fotopedia.com">>]}, maps:get(reverse_asn, S)),
+    ?assertEqual(maps:get(reverse_asn, S), maps:get(hosted_domains, S)),
+    {ok, D} = internetdata:lookup_domain(Client, <<"example.com">>),
+    ?assertEqual(#{ip => <<"192.0.2.10">>, total => 2, domains => [<<"example.net">>, <<"example.org">>]},
+                 maps:get(reverse_ip, D)),
+    ?assertEqual(maps:get(reverse_ip, D), maps:get(cohosted_domains, D)),
+    ?assertEqual(#{total => 0, domains => []}, maps:get(reverse_ns, D)),
+    ?assertEqual(#{total => 1, domains => [<<"example.net">>]}, maps:get(reverse_mx, D)),
+    ?assertEqual(#{name => <<"Example Corp">>, domain => <<"example.com">>, type => <<"business">>,
+                   country => <<"US">>},
+                 maps:get(company, D)),
+    internetdata:close(Client),
+    internetdata_stub:stop(Stub).
+
 %% A member of another type than the spec's at any depth, a numeric string where
 %% a number is due among them, and a member the spec requires that is missing:
 %% each is an answer the call cannot read, never one handed back as served.
@@ -314,7 +342,8 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
     #{<<"prefixes">> := [Prefix]} = A,
     D = domain_ok(),
     #{<<"dns">> := Dns, <<"ip_ranges">> := Ranges, <<"hosting">> := [Host], <<"web">> := DomainWeb,
-      <<"cohosted_domains">> := Cohosted} = D,
+      <<"cohosted_domains">> := Cohosted, <<"reverse_ip">> := Reverse, <<"reverse_ns">> := ReverseNs,
+      <<"reverse_mx">> := ReverseMx, <<"company">> := DomainCompany} = D,
     #{<<"asn">> := HostAsn} = Host,
     E = entitlement_ok(),
     #{<<"apikey">> := Key, <<"plan">> := Plan, <<"usage">> := Usage} = E,
@@ -334,6 +363,9 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
         {Ip, L#{<<"pubproxy">> => Pub#{<<"protocols">> => [null]}}},
         {Ip, L#{<<"dcproxy">> => Dc#{<<"hits">> => <<"3">>}}},
         {Ip, L#{<<"hosted_domains">> => #{<<"total">> => <<"3">>}}},
+        {Ip, L#{<<"reverse_ip">> => <<"x">>}}, {Ip, L#{<<"reverse_ip">> => #{<<"domains">> => []}}},
+        {Ip, L#{<<"reverse_ip">> => #{<<"total">> => <<"3">>}}},
+        {Ip, L#{<<"reverse_ip">> => #{<<"total">> => 1, <<"domains">> => [1]}}},
         {Ip, L#{<<"whois">> => maps:remove(<<"asn">>, Whois)}},
         {Ip, L#{<<"cap_reached">> => <<"true">>}},
         {<<"/myip">>, L#{<<"is_tor">> => <<"no">>}},
@@ -344,6 +376,10 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
         {<<"/asn/9009">>, A#{<<"rank">> => <<"341">>}}, {<<"/asn/9009">>, A#{<<"tier1">> => <<"false">>}},
         {<<"/asn/9009">>, A#{<<"upstreams">> => [<<"174">>]}}, {<<"/asn/9009">>, A#{<<"downstreams">> => [null]}},
         {<<"/asn/9009">>, A#{<<"hosted_domains">> => #{<<"domains">> => []}}},
+        {<<"/asn/9009">>, A#{<<"reverse_asn">> => <<"x">>}},
+        {<<"/asn/9009">>, A#{<<"reverse_asn">> => #{<<"domains">> => []}}},
+        {<<"/asn/9009">>, A#{<<"reverse_asn">> => #{<<"total">> => <<"4">>}}},
+        {<<"/asn/9009">>, A#{<<"reverse_asn">> => #{<<"total">> => 1, <<"domains">> => [null]}}},
         {<<"/domain/example.com">>, D#{<<"is_registered">> => <<"yes">>}},
         {<<"/domain/example.com">>, D#{<<"cap_reached">> => <<"false">>}},
         {<<"/asn/9009">>, A#{<<"cap_reached">> => 1}},
@@ -359,6 +395,24 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
         {<<"/domain/example.com">>, D#{<<"cohosted_domains">> => Cohosted#{<<"total">> => <<"2">>}}},
         {<<"/domain/example.com">>, D#{<<"cohosted_domains">> => Cohosted#{<<"domains">> => [null]}}},
         {<<"/domain/example.com">>, D#{<<"cohosted_domains">> => maps:remove(<<"ip">>, Cohosted)}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ip">> => <<"x">>}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ip">> => Reverse#{<<"total">> => <<"2">>}}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ip">> => maps:remove(<<"ip">>, Reverse)}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ip">> => maps:remove(<<"domains">>, Reverse)}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ip">> => Reverse#{<<"domains">> => [1]}}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ns">> => <<"3">>}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ns">> => ReverseNs#{<<"total">> => <<"3">>}}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ns">> => maps:remove(<<"domains">>, ReverseNs)}},
+        {<<"/domain/example.com">>, D#{<<"reverse_ns">> => ReverseNs#{<<"domains">> => [1]}}},
+        {<<"/domain/example.com">>, D#{<<"reverse_mx">> => <<"3">>}},
+        {<<"/domain/example.com">>, D#{<<"reverse_mx">> => maps:remove(<<"total">>, ReverseMx)}},
+        {<<"/domain/example.com">>, D#{<<"reverse_mx">> => ReverseMx#{<<"total">> => 1.5}}},
+        {<<"/domain/example.com">>, D#{<<"reverse_mx">> => ReverseMx#{<<"domains">> => [null]}}},
+        {<<"/domain/example.com">>, D#{<<"company">> => <<"x">>}},
+        {<<"/domain/example.com">>, D#{<<"company">> => #{}}},
+        {<<"/domain/example.com">>, D#{<<"company">> => maps:remove(<<"country">>, DomainCompany)}},
+        {<<"/domain/example.com">>, D#{<<"company">> => DomainCompany#{<<"name">> => null}}},
+        {<<"/domain/example.com">>, D#{<<"company">> => DomainCompany#{<<"type">> => 1}}},
         {<<"/domain/example.com">>, D#{<<"web">> => DomainWeb#{<<"title">> => 1}}},
         {<<"/domain/example.com">>, D#{<<"web">> => maps:remove(<<"last_seen">>, DomainWeb)}},
         {<<"/domain/example.com">>, D#{<<"web">> => DomainWeb#{<<"links">> => #{<<"total">> => 1}}}},
@@ -1883,7 +1937,8 @@ lookup_ok() ->
                            <<"domain">> => <<"d">>, <<"abuse_email">> => <<"a@example.com">>, <<"asn">> => 9009},
           <<"rwhois">> => maps:from_keys([<<"id">>, <<"name">>, <<"country">>, <<"source">>, <<"domain">>,
                                           <<"abuse_email">>], <<>>),
-          <<"hosted_domains">> => #{<<"total">> => 0}, <<"cap_reached">> => false}.
+          <<"hosted_domains">> => #{<<"total">> => 0}, <<"reverse_ip">> => #{<<"total">> => 0},
+          <<"cap_reached">> => false}.
 
 asn_ok() ->
     #{<<"asn">> => 9009, <<"name">> => <<"M247 Europe SRL">>, <<"country">> => <<"RO">>,
@@ -1924,6 +1979,12 @@ domain_ok() ->
                      <<"links">> => #{<<"total">> => 1, <<"hosts">> => [<<"www.iana.org">>]}},
       <<"redirects">> => #{<<"total">> => 1, <<"domains">> => [<<"example.net">>]},
       <<"backlinks">> => #{<<"total">> => 0, <<"domains">> => []},
+      <<"reverse_ip">> => #{<<"ip">> => <<"192.0.2.10">>, <<"total">> => 2,
+                            <<"domains">> => [<<"example.net">>, <<"example.org">>]},
+      <<"reverse_ns">> => #{<<"total">> => 0, <<"domains">> => []},
+      <<"reverse_mx">> => #{<<"total">> => 1, <<"domains">> => [<<"example.net">>]},
+      <<"company">> => #{<<"name">> => <<"Example Corp">>, <<"domain">> => <<"example.com">>,
+                         <<"type">> => <<"business">>, <<"country">> => <<"US">>},
       <<"cap_reached">> => false}.
 
 entitlement_ok() ->

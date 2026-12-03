@@ -1195,6 +1195,7 @@ lookup_shape() ->
     Rwhois = {object, [{<<"id">>, string, true}, {<<"name">>, string, true}, {<<"country">>, string, true},
                        {<<"source">>, string, true}, {<<"domain">>, string, true},
                        {<<"abuse_email">>, string, true}]},
+    %% `reverse_ip' has the shape of the `hosted_domains' it replaces, which is served beside it.
     Hosted = {object, [{<<"total">>, integer, true}, {<<"domains">>, {list, string}, false}]},
     {object, [{<<"ip">>, string, true}, {<<"is_bogon">>, boolean, true}, {<<"is_vpn">>, boolean, false},
               {<<"is_tor">>, boolean, true}, {<<"is_relay">>, boolean, true},
@@ -1214,10 +1215,12 @@ lookup_shape() ->
               {<<"location">>, Location, true}, {<<"asn">>, Asn, true}, {<<"company">>, Company, plan},
               {<<"hostname">>, string, true}, {<<"abuse">>, Abuse, plan}, {<<"whois">>, Whois, false},
               {<<"rwhois">>, Rwhois, false}, {<<"hosted_domains">>, Hosted, false},
-              {<<"user_agent">>, UserAgent, false},
+              {<<"reverse_ip">>, Hosted, false}, {<<"user_agent">>, UserAgent, false},
               {<<"cap_reached">>, boolean, false}]}.
 
 asn_shape() ->
+    %% `reverse_asn' has the shape of the `hosted_domains' it replaces, which is served beside it.
+    Hosted = {object, [{<<"total">>, integer, true}, {<<"domains">>, {list, string}, false}]},
     Prefix = {object, [{<<"prefix">>, string, true}, {<<"peer_count">>, integer, true},
                        {<<"rpki_status">>, string, true}, {<<"first_seen">>, date, true},
                        {<<"country">>, string, true}, {<<"size">>, integer, true},
@@ -1233,8 +1236,7 @@ asn_shape() ->
               {<<"upstreams">>, {list, integer}, false}, {<<"num_peers">>, integer, false},
               {<<"peers">>, {list, integer}, false}, {<<"num_downstreams">>, integer, false},
               {<<"downstreams">>, {list, integer}, false},
-              {<<"hosted_domains">>, {object, [{<<"total">>, integer, true},
-                                               {<<"domains">>, {list, string}, false}]}, false},
+              {<<"hosted_domains">>, Hosted, false}, {<<"reverse_asn">>, Hosted, false},
               {<<"cap_reached">>, boolean, false}]}.
 
 domain_shape() ->
@@ -1260,6 +1262,8 @@ domain_shape() ->
                     {<<"links">>, {object, [{<<"total">>, integer, true}, {<<"hosts">>, {list, string}, true}]},
                      true}]},
     Referrers = {object, [{<<"total">>, integer, true}, {<<"domains">>, {list, string}, true}]},
+    Company = {object, [{<<"name">>, string, true}, {<<"domain">>, string, true}, {<<"type">>, string, true},
+                        {<<"country">>, string, true}]},
     {object, [{<<"domain">>, string, true}, {<<"is_registered">>, boolean, true},
               {<<"is_disposable">>, boolean, false}, {<<"has_a">>, boolean, true},
               {<<"has_aaaa">>, boolean, true}, {<<"has_mx">>, boolean, true}, {<<"has_ns">>, boolean, true},
@@ -1267,6 +1271,9 @@ domain_shape() ->
               {<<"cohosted_domains">>, Cohosted, false}, {<<"ip_ranges">>, Ranges, false},
               {<<"disposable">>, Disposable, false}, {<<"web">>, Web, false},
               {<<"redirects">>, Referrers, false}, {<<"backlinks">>, Referrers, false},
+              %% `reverse_ip' has the shape of the `cohosted_domains' it replaces, which is served beside it.
+              {<<"reverse_ip">>, Cohosted, false}, {<<"reverse_ns">>, Referrers, false},
+              {<<"reverse_mx">>, Referrers, false}, {<<"company">>, Company, false},
               {<<"cap_reached">>, boolean, false}]}.
 
 %% An address answer's `asn', which a domain answer's `hosting' carries for each
