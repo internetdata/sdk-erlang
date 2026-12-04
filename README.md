@@ -18,10 +18,10 @@ Requires Erlang/OTP 27 or newer. There are no runtime dependencies: everything t
 
 ## Usage
 
-**No API key needed to try it.** A lookup with no key answers the basics: `ip`, `is_bogon`, Tor and relay detection, country-level `location`, `asn` without its `type`, `is_anycast` and the reverse-DNS `hostname`. A free key answers more: every field on your organization's first lookups each UTC day. After those a lookup is the `quota_exceeded` error, which still carries the basics as its `result` ([below](#a-capped-answer-is-an-error)). The address's company and its abuse contact are not in the basics: they come with a free key's full answers or a paid plan.
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`, an AS's registry row, and a domain's registration and record-type flags. Past the quota, each lookup is the `quota_exceeded` error until the quota resets ([below](#a-spent-quota-is-an-error)). The Data plan answers every field, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
 
 ```erlang
-Client = internetdata:new(),
+Client = internetdata:new(#{api_key => <<"your-api-key">>}),
 
 {ok, Result} = internetdata:lookup(Client, <<"1.1.1.1">>),
 maps:get(is_anycast, Result).                    % true
@@ -31,25 +31,23 @@ maps:get(name, maps:get(asn, Result)).           % the network that announces it
 
 Every call answers `{ok, Term}` or `{error, Error}`. A client holds a cache, which is a process, so build one somewhere long lived and call `internetdata:close(Client)` when you are finished with it.
 
-### With an API key
+### The Data plan's fields
 
-A paid plan answers every field: `is_vpn`, `is_hosting`, `is_cdn` and the four proxy flags as well, the detail behind each flag (`bot` names whose crawler, monitor or scanner uses the address, and whether its operator vouches for it), the `user_agent` verdict on a user agent you send with the lookup, the city-level location, the company and the whole abuse contact, the AS's type, the whois records and the domains that resolve to the address (`reverse_ip`: a count and the 10 most popular). Its quotas differ only in how many lookups they include, and a free key answers every field on its organization's first lookups each UTC day. Create a key in the [console](https://app.internetdata.io), then pass it in:
+The Data plan answers every field: `is_vpn`, `is_hosting`, `is_cdn` and the four proxy flags as well, the detail behind each flag (`bot` names whose crawler, monitor or scanner uses the address, and whether its operator vouches for it), the `user_agent` verdict on a user agent you send with the lookup, the city-level location, the company and the whole abuse contact, the AS's type, the whois records and the domains that resolve to the address (`reverse_ip`: a count and the 10 most popular):
 
 ```erlang
-Client = internetdata:new(#{api_key => <<"your-api-key">>}),
-
 {ok, Result} = internetdata:lookup(Client, <<"146.70.116.130">>),
-maps:get(is_vpn, Result).                        % true, on a paid plan
-maps:get(provider, maps:get(vpn, Result)).       % <<"mullvad">>, on a paid plan
-maps:get(city, maps:get(location, Result)).      % <<"Vienna">>, on a paid plan
-maps:get(name, maps:get(company, Result)).       % who the address belongs to, on a paid plan
+maps:get(is_vpn, Result).                        % true, on the Data plan
+maps:get(provider, maps:get(vpn, Result)).       % <<"mullvad">>, on the Data plan
+maps:get(city, maps:get(location, Result)).      % <<"Vienna">>, on the Data plan
+maps:get(name, maps:get(company, Result)).       % who the address belongs to, on the Data plan
 ```
 
 A detail map that is present but empty (`#{}`, or `[]` for `web`) means the flag above it is false. A populated one always carries every one of its keys.
 
 ### The user agent of the request you are deciding on
 
-Pass the `User-Agent` of the request you are deciding on, and with every field (a paid plan, or a free key's full answers) the answer carries `user_agent`: the agent it names, what kind of client it says it is, and whether this address bears it out. A crawler claiming to be Googlebot from an address Google does not vouch for comes back `spoofed`:
+Pass the `User-Agent` of the request you are deciding on, and with every field (the Data plan) the answer carries `user_agent`: the agent it names, what kind of client it says it is, and whether this address bears it out. A crawler claiming to be Googlebot from an address Google does not vouch for comes back `spoofed`:
 
 ```erlang
 {ok, Result} = internetdata:lookup(Client, <<"66.249.66.1">>,
@@ -59,7 +57,7 @@ Pass the `User-Agent` of the request you are deciding on, and with every field (
 %% Verdict = <<"verified">> | <<"spoofed">> | <<"unverifiable">> | <<"not_bot">>
 ```
 
-`verified` means the agent's operator vouches for this address, `spoofed` that it does not (or the address posed as the bot before), `unverifiable` that the agent is a bot nothing can confirm, and `not_bot` that it is a browser, an app or a script. `user_agent` is absent when no agent was sent, when the answer has only the basics, and on a private or reserved address, which is still answered locally. An empty agent is none, and one longer than 1024 characters is sent whole; the API reads its first 1024. An answer with an agent is cached apart from the address's plain answer and from another agent's. `my_ip/2` takes `user_agent` too, and `lookup_batch/3` takes `user_agents`, below.
+`verified` means the agent's operator vouches for this address, `spoofed` that it does not (or the address posed as the bot before), `unverifiable` that the agent is a bot nothing can confirm, and `not_bot` that it is a browser, an app or a script. `user_agent` is absent when no agent was sent, on a free key, and on a private or reserved address, which is still answered locally. An empty agent is none, and one longer than 1024 characters is sent whole; the API reads its first 1024. An answer with an agent is cached apart from the address's plain answer and from another agent's. `my_ip/2` takes `user_agent` too, and `lookup_batch/3` takes `user_agents`, below.
 
 ### An AS or a domain
 
@@ -71,7 +69,7 @@ maps:get(name, As).                              % <<"M247 Europe SRL">>
 maps:get(has_mx, Domain).                        % whether it has an MX record
 ```
 
-The basics answer an AS's registration, and a domain's registration and which record types it has. A paid plan adds the AS's ASN Whois record, the prefixes it announces, its rank, Tier 1 flag, upstreams, peers and downstreams, and the domains it hosts (`reverse_asn`), and the domain's records, the network announcing each of its addresses, the other domains on its first IPv4 address (`reverse_ip`), the domains using it as their nameserver (`reverse_ns`) or mail server (`reverse_mx`), the company IP Company names by it (`company`), its organization's IP ranges, whether it is disposable, what its home page says and links to, and the domains whose home page redirects or links to it. Neither answer is cached, and both calls take `retries` and `timeout_ms` as `lookup/3` does. An AS answer's `whois` is keyed by the registry's own field names, so its keys stay binaries. `reverse_ip` and `reverse_asn` replace `hosted_domains`, and a domain's `reverse_ip` replaces `cohosted_domains`: both keys come back, the same object, until the next major version, so read the new one. `lookup` takes addresses alone, and answers anything else `bad_request` without sending it.
+A free key answers an AS's registry row, and a domain's registration and which record types it has. The Data plan adds the AS's ASN Whois record, the prefixes it announces, its rank, Tier 1 flag, upstreams, peers and downstreams, and the domains it hosts (`reverse_asn`), and the domain's records, the network announcing each of its addresses, the other domains on its first IPv4 address (`reverse_ip`), the domains using it as their nameserver (`reverse_ns`) or mail server (`reverse_mx`), the company IP Company names by it (`company`), its organization's IP ranges, whether it is disposable, what its home page says and links to, and the domains whose home page redirects or links to it. Neither answer is cached, and both calls take `retries` and `timeout_ms` as `lookup/3` does. An AS answer's `whois` is keyed by the registry's own field names, so its keys stay binaries. `reverse_ip` and `reverse_asn` replace `hosted_domains`, and a domain's `reverse_ip` replaces `cohosted_domains`: both keys come back, the same object, until the next major version, so read the new one. `lookup` takes addresses alone, and answers anything else `bad_request` without sending it.
 
 ### Your own address
 
@@ -80,7 +78,7 @@ The basics answer an AS's registration, and a domain's registration and which re
 maps:get(ip, Result).   % the address we saw this call come from
 ```
 
-Same answer `lookup` would give for that address, and the same cost against your allowance. It is deliberately not cached: which address you are is the whole question, and a machine that moves between networks would otherwise be told where it used to be.
+Same answer `lookup` would give for that address, and the same count against your quota. It is deliberately not cached: which address you are is the whole question, and a machine that moves between networks would otherwise be told where it used to be.
 
 ### Your plan and usage
 
@@ -91,10 +89,10 @@ Usage = maps:get(usage, Entitlement),
 maps:get(key, Plan).           % <<"data_4">>
 maps:get(name, Plan).          % <<"Data">>, the name to show
 maps:get(requests, Usage).     % 580
-maps:get(window_end, Usage).   % when the allowance window ends
+maps:get(window_end, Usage).   % when the quota resets
 ```
 
-Usage counts against the anniversary of your subscription on a paid plan, not the calendar month and not the billing period, and against the UTC day on the free plan; it is the same number a lookup is gated on. `hard_limit` is `null` on an uncapped plan, which is not the same as zero. `my_ip/2` and `my_entitlement/2` take a per-call options map.
+Usage counts against your organization's quota, from `window_start` to `window_end`: the same number a lookup is gated on. `hard_limit` is where answers stop (on the free plan, the quota); `null` means never, the normal state of a paid plan with no overage cap, which is not the same as zero. `my_ip/2` and `my_entitlement/2` take a per-call options map.
 
 ### Batch lookup
 
@@ -109,7 +107,7 @@ maps:foreach(fun
 end, Results).
 ```
 
-Results are keyed by address, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own. An address answered with only the basics because your organization's lookups with every field are used up is that address's `quota_exceeded` error, with its answer as `result` ([below](#a-capped-answer-is-an-error)), and the batch still returns. Erlang maps carry no order, so iterate your own list when order matters.
+Results are keyed by address, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own. An address the quota did not cover is that address's `quota_exceeded` error, never retried, and one whose answer has `cap_reached` true (none does today) is that error with its answer as `result` ([below](#a-spent-quota-is-an-error)). The batch still returns. Erlang maps carry no order, so iterate your own list when order matters.
 
 How many chunks are in flight at once, how many times a failed chunk is retried, and how long each chunk's request may take are configurable per call:
 
@@ -129,7 +127,7 @@ Results = internetdata:lookup_batch(Client, [<<"66.249.66.1">>, <<"8.8.8.8">>],
 Answers are cached by default, so repeat lookups of the same address are free:
 
 ```erlang
-Client = internetdata:new(),
+Client = internetdata:new(#{api_key => <<"your-api-key">>}),
 
 {ok, Result} = internetdata:lookup(Client, <<"1.1.1.1">>),
 maps:get(is_anycast, Result).    % true, API request
@@ -141,11 +139,12 @@ maps:get(is_anycast, Result2).   % true, no API request, result was cached
 You can change the default cache variables (max size, TTL, etc) on initialization, or even disable it:
 
 ```erlang
-Client = internetdata:new(#{cache => #{max => 50000, ttl_ms => 6 * 60 * 60 * 1000}}),
-ClientNoCache = internetdata:new(#{cache => false}).
+Client = internetdata:new(#{api_key => <<"your-api-key">>,
+                            cache => #{max => 50000, ttl_ms => 6 * 60 * 60 * 1000}}),
+ClientNoCache = internetdata:new(#{api_key => <<"your-api-key">>, cache => false}).
 ```
 
-A capped answer (`cap_reached` true) is cached for a minute at most, so a plan change or a raised cap reaches you within a minute, and each lookup it answers is the `quota_exceeded` error again.
+A capped answer (`cap_reached` true; none is today) is cached for a minute at most, so a plan change or a raised overage cap reaches you within a minute, and each lookup it answers is the `quota_exceeded` error again.
 
 The cache belongs to one client and is never shared, because two clients holding different keys are on different plans and so entitled to different fields. It is owned by a process linked to whoever called `new/1`, so a client built inside a short-lived process loses its cache when that process ends. `internetdata:close(Client)` releases it; a client built with `cache => false` starts no process at all and needs no closing.
 
@@ -191,19 +190,19 @@ end.
 
 `kind` is one of `bad_request`, `unauthorized`, `forbidden`, `rate_limited`, `quota_exceeded`, `server_error`, `network` or `io`. `status` carries the HTTP status where there was one, and `message` is the API's own: a lookup's refusal says what went wrong, and a database call's names its result code, so `NOT_LICENSED`, `LICENSE_EXPIRED` and `IP_NOT_ALLOWED` (a call from an address the key or its organization does not allow) tell you which 403 you got without having to ask us.
 
-Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit carries `Retry-After`, and retrying later works; one without it is `quota_exceeded`, such as a lookup with no key past its address's lookups for the UTC day, which a free key answers past. The library retries rate limits for you, but never `quota_exceeded`.
+Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit carries `Retry-After`, and retrying later works; one without it is `quota_exceeded`: the organization's quota is spent (or a paid key's overage cap is reached), and it lasts until the quota resets. The library retries rate limits for you, but never `quota_exceeded`.
 
-### A capped answer is an error
+### A spent quota is an error
 
-A key whose organization has used up its lookups with every field (a free key's for the UTC day, a paid key's quota with overage off, or its overage cap) is not refused: the API answers the basics, with `cap_reached` true, and keeps answering. So that a program does not run on without the fields it was built on, such an answer is the error `quota_exceeded` here, with `retryable` false and `status` 200, from `lookup/2,3`, `my_ip/1,2`, `lookup_asn/2,3` and `lookup_domain/2,3`, and as that address's value in a `lookup_batch/2,3`, fresh or from the cache. The answer itself is the error's `result`, so a match on it still has the basics. A bogon, and an answer without a key, are never capped. No option turns this off: match the error to carry on.
+A key past its organization's quota is refused with a 429, which is the error `quota_exceeded` with `retryable` false, from `lookup/2,3`, `my_ip/1,2`, `lookup_asn/2,3` and `lookup_domain/2,3`, and as that address's value in a `lookup_batch/2,3`. It lasts until the quota resets, so it is never retried. An answer whose `cap_reached` is true (none is today) is the same error with `status` 200, fresh or from the cache, and the answer itself as its `result`, so a program never runs on without the fields it was built on. No option turns this off: match the error to carry on.
 
 ```erlang
 case internetdata:lookup(Client, <<"146.70.116.130">>) of
     {ok, Result} ->
         maps:get(is_vpn, Result);
-    {error, #{kind := quota_exceeded, result := Basics}} ->
-        %% This organization's lookups with every field are used up; Basics has the basics.
-        maps:get(is_anycast, Basics);
+    {error, #{kind := quota_exceeded} = Error} ->
+        %% The quota is spent; a capped answer, if any, is Error's result.
+        maps:get(message, Error);
     {error, Error} ->
         io:format("~p: ~s~n", [maps:get(kind, Error), maps:get(message, Error)])
 end.
@@ -368,7 +367,7 @@ Each redirect URI must be https on a public host name, or http on a loopback add
 
 ### Absent is not false
 
-The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan or a free key's full answers carry, such as `city` and `type`. Every answer to a key carries `cap_reached`, false while the answer has every field and true once it has only the basics, which raises `quota_exceeded` ([above](#a-capped-answer-is-an-error)). Fields your plan does not include are simply not in the result map, with no exception: not a flag read `false`, not a `type` read empty, not a `company` or `abuse` read as an empty map. Absent means "not in your plan"; a present `false` means "we checked, and no". `raw` is the answer as the API sent it.
+The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan carries, such as `city` and `type`. `cap_reached` is false on every answer: a key past its organization's quota, or a paid key's overage cap, is refused with a 429 rather than answered, and the member stays for the clients that read it ([above](#a-spent-quota-is-an-error)). Fields your plan does not include are simply not in the result map, with no exception: not a flag read `false`, not a `type` read empty, not a `company` or `abuse` read as an empty map. Absent means "not in your plan"; a present `false` means "we checked, and no". `raw` is the answer as the API sent it.
 
 ```erlang
 maps:get(is_vpn, Result, false).          % when you only want the flag

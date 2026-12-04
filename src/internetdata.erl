@@ -107,24 +107,24 @@
 -type register_options() :: #{client_name => binary() | string(),
                               timeout_ms => pos_integer() | infinity}.
 
-%% @doc Build a client against production with no key.
+%% @doc Build a client against production, with the default options.
 -spec new() -> client().
 new() ->
     new(#{}).
 
 %% @doc Build a client.
 %%
-%% `api_key' is optional: without one a lookup answers the basics, `ip', `is_bogon',
-%% the Tor and relay members, `is_anycast', `location', `asn' and `hostname'. A free
-%% key answers every field on its organization's first lookups each UTC day, then the
-%% basics. A batch needs a key on a paid plan, and the database endpoints a
-%% key with the `db.download' scope. Without one no `authorization' header is
-%% sent at all, and the `oauth_*' functions never send one. An empty or blank key
-%% is no key, and so are `false', which is what
-%% `os:getenv/1' answers for a variable that is not set, and `nil', Elixir's
-%% `System.get_env/1' answer for one. The key is trimmed, so one read from a file
-%% with its newline works; one still holding a control character raises
-%% `{badarg, {api_key, control_character}}', naming the cause and not the key.
+%% `api_key' is your API key: create a free one in the console at
+%% https://app.internetdata.io. A free key answers the basics on its organization's
+%% quota, and past the quota each lookup is the `quota_exceeded' error until the
+%% quota resets. The Data plan answers every field. A batch needs a key on a paid
+%% plan, and the database endpoints a key with the `db.download' scope. The
+%% `oauth_*' functions never send the key. An empty or blank key is read as unset,
+%% and so are `false', which is what `os:getenv/1' answers for a variable that is
+%% not set, and `nil', Elixir's `System.get_env/1' answer for one. The key is
+%% trimmed, so one read from a file with its newline works; one still holding a
+%% control character raises `{badarg, {api_key, control_character}}', naming the
+%% cause and not the key.
 %%
 %% `base_url' defaults to `https://api.internetdata.io', where every call but the
 %% `oauth_*' ones goes. Those go to the apex it sits under, `api.' dropped and
@@ -215,7 +215,7 @@ lookup(Client, Ip) ->
 %% total.
 %%
 %% `user_agent' in `Options' sends the `User-Agent' of the request you are
-%% deciding on. With every field (a paid plan, or a free key's full answers) the answer then
+%% deciding on. With every field (the Data plan) the answer then
 %% carries `user_agent': the agent it names, its kind, and whether this address
 %% bears it out (`verdict' is `verified', `spoofed', `unverifiable' or
 %% `not_bot'). An empty agent is none, and one past 1024 characters is sent
@@ -223,14 +223,14 @@ lookup(Client, Ip) ->
 %% from the address's plain answer and from another agent's. A bogon is still
 %% answered locally, with no `user_agent'.
 %%
-%% <b>A capped answer is an error.</b> Once the organization's lookups with every
-%% field are used up (a free key's for the UTC day, a paid key's quota or overage
-%% cap) the API answers the basics with `cap_reached' true and keeps answering, so
-%% an application reading the answer would run on without the fields it was built
-%% on. Here that answer is `{error, #{kind := quota_exceeded, retryable := false,
-%% status := 200, result := Result}}', never retried: `result' still holds the
-%% basics, and matching on the error is the one way to carry on. A cached capped
-%% answer is that error again, for at most a minute.
+%% <b>A spent quota is an error.</b> A key past its organization's quota is refused
+%% with a 429, here `{error, #{kind := quota_exceeded}}', never retried: it lasts
+%% until the quota resets. An answer whose `cap_reached' is true (none is today)
+%% is `{error, #{kind := quota_exceeded, retryable := false, status := 200,
+%% result := Result}}' too, so an application never runs on without the fields it
+%% was built on: `result' holds that answer, and matching on the error is the one
+%% way to carry on. A cached capped answer is that error again, for at most a
+%% minute.
 -spec lookup(client(), address(), lookup_options()) ->
     {ok, internetdata_result:result()} | {error, internetdata_error:error()}.
 lookup(Client, Ip, Options) ->
@@ -301,8 +301,8 @@ my_ip(Client) ->
 
 %% @doc What every database says about the address this client is calling from.
 %%
-%% The same answer {@link lookup/2} would give for that address, at the same cost
-%% against your allowance. The address is the one our edge observed, so a call
+%% The same answer {@link lookup/2} would give for that address, counted the same
+%% against your quota. The address is the one our edge observed, so a call
 %% made through a proxy or a VPN reports the exit it left through - usually the
 %% point of asking.
 %%
@@ -333,14 +333,12 @@ my_entitlement(Client) ->
 %% {@link my_ip/1} and means something quite different: one is which address you
 %% are calling FROM, the other is what the key you are calling WITH may spend.
 %%
-%% Unlike a lookup there is no useful unauthenticated answer, so a client built
-%% without an API key gets an unauthorized error rather than a partial one.
+%% It needs an API key: without one the call is an `unauthorized' error.
 %%
-%% Usage counts against the ALLOWANCE WINDOW - on a paid plan the anniversary
-%% of the subscription, not the calendar month and not the billing period, and
-%% on the free plan the UTC day - and it is the same number a lookup is gated
-%% on. `hard_limit' is `null' when we never stop serving, which is not the
-%% same as a limit of zero.
+%% Usage counts against the organization's quota, from `window_start' to
+%% `window_end', and it is the same number a lookup is gated on. `hard_limit' is
+%% where answers stop (on the free plan, the quota); `null' means never, the
+%% normal state of a paid plan with no overage cap, which is not the same as zero.
 %%
 %% Deliberately NOT cached: the whole point is what has been spent, and a cached
 %% answer is a wrong one within seconds of the next request.
@@ -372,10 +370,10 @@ lookup_batch(Client, Ips) ->
 %% its value, so one bad entry cannot lose the rest of the answers: the API
 %% reports a per-entry failure with the status the single lookup would have
 %% answered, and a chunk that fails as a whole marks every address in it. The
-%% batch endpoint needs a paid plan: without a key every address in a request of
-%% two or more carries an `unauthorized' error, and a free-plan key's request of
-%% two or more a `bad_request' (HTTP 402). A request of one address is answered
-%% as its lookup would be.
+%% batch endpoint needs a paid plan: a free-plan key's request of two or more is
+%% a `bad_request' (HTTP 402). A request of one address is answered as its lookup
+%% would be. An address the quota did not cover is a `quota_exceeded' error, a 429
+%% the API puts in the batch's `errors', never retried.
 %% Erlang maps have no insertion order, so the result is a set of keys rather
 %% than a sequence. An address given as a tuple is keyed by its text.
 %%
@@ -389,7 +387,7 @@ lookup_batch(Client, Ips) ->
 %% sent, so an IPv4-mapped address's agent is keyed by the IPv4 address it
 %% carries. An address with none, or an empty one, is sent with none.
 %%
-%% An address answered with `cap_reached' true, fresh or from the cache, is
+%% An address whose answer has `cap_reached' true (none does today), fresh or from the cache, is
 %% `{error, #{kind := quota_exceeded, result := Result}}' as {@link lookup/3}
 %% answers it, and the other addresses are answered as usual.
 -spec lookup_batch(client(), [address()], batch_options()) ->
@@ -625,8 +623,8 @@ oauth_metadata(Client) ->
 
 %% @doc The authorization server's discovery document.
 %%
-%% Every `oauth_*' call sends NO credential, whatever the client was built with,
-%% and works the same on a client built without a key. `timeout_ms' in `Options'
+%% Every `oauth_*' call sends NO credential, whatever the client was built with.
+%% `timeout_ms' in `Options'
 %% bounds each attempt of this call alone.
 -spec oauth_metadata(client(), oauth_options()) ->
     {ok, internetdata_oauth:metadata()} | {error, internetdata_error:error()}.
@@ -911,8 +909,7 @@ leading(Cache, Led, Send) ->
             erlang:raise(Class, Reason, Stack)
     end.
 
-%% An answer with the basics and `cap_reached' true is the call failing: the
-%% organization's lookups with every field are used up. It is cached whole, for
+%% An answer whose `cap_reached' is true (none is today) is the call failing. It is cached whole, for
 %% at most a minute, and each read of it fails again, so the error is made here,
 %% where an answer leaves the client, and never stored.
 capped({ok, #{cap_reached := true} = Result}) ->
@@ -1121,7 +1118,7 @@ download() ->
 %% flag, and the spec requires none of its members; a plan's own members are
 %% optional within the objects every answer carries, which are always whole.
 %% `plan' marks the eight flags, the AS's `type', and an address's `company' and `abuse', which
-%% only a paid plan or a free key's full answers carry: absent, never null.
+%% only a paid plan carries: absent, never null.
 %% Every seen day is a `date' (spec 2026.11.23) but three that may be empty:
 %% `pubproxy.last_usable', `bittorrent.last_reachable' and a domain's `web.last_seen'.
 lookup_shape() ->
@@ -1277,7 +1274,7 @@ domain_shape() ->
               {<<"cap_reached">>, boolean, false}]}.
 
 %% An address answer's `asn', which a domain answer's `hosting' carries for each
-%% of its addresses. Its `type' is a paid plan's or a free key's full answers'.
+%% of its addresses. Its `type' is a paid plan's.
 asn_member_shape() ->
     {object, [{<<"asn">>, integer, true}, {<<"name">>, string, true}, {<<"domain">>, string, true},
               {<<"type">>, string, plan}, {<<"prefix">>, string, true},

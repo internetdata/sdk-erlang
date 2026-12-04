@@ -36,7 +36,7 @@
     retry_after => non_neg_integer(),
     error_code => binary(),
     error_description => binary(),
-    %% On the `quota_exceeded' of a capped answer alone: the answer, with the basics.
+    %% On the `quota_exceeded' of a capped answer alone: the answer itself.
     result => internetdata_result:result() | internetdata_result:asn_result()
               | internetdata_result:domain_result()
 }.
@@ -49,17 +49,16 @@ from_response(Status, Headers, Body) ->
 
 %% @doc A per-entry failure inside a successful batch: the status the single
 %% lookup would have answered, and its message, with no headers at all - so a
-%% 429 here is a spent allowance, which is the only kind the API puts in an
+%% 429 here is a spent quota, which is the only kind the API puts in an
 %% entry.
 -spec from_entry(100..599, binary()) -> error().
 from_entry(Status, Message) when is_integer(Status), is_binary(Message) ->
     classify(Status, undefined, Message).
 
-%% @doc A capped answer as the error it is: the organization's lookups with every
-%% field are used up, and the answer in hand has the basics. Status 200, since the
-%% API answered, and never retryable, since asking again changes nothing until the
-%% UTC day ends, a plan changes or the cap is raised. The message names no figure
-%% and no plan.
+%% @doc An answer whose `cap_reached' is true (none is today) as the error it is.
+%% Status 200, since the API answered, and never retryable, since asking again
+%% changes nothing until the quota resets or the plan or overage cap changes. The
+%% message names no figure and no plan.
 -spec capped(internetdata_result:result() | internetdata_result:asn_result()
              | internetdata_result:domain_result()) -> error().
 capped(Result) ->
@@ -106,7 +105,7 @@ from_transport(Reason) ->
     #{kind => network, message => iolist_to_binary(io_lib:format("~p", [Reason])), retryable => true}.
 
 classify(429, undefined, Message) ->
-    %% No Retry-After means an allowance is spent. Nothing else in the response
+    %% No Retry-After means a quota is spent. Nothing else in the response
     %% separates that from a transient rate limit.
     #{kind => quota_exceeded, message => Message, retryable => false, status => 429};
 classify(429, Seconds, Message) ->

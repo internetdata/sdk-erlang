@@ -23,8 +23,8 @@
 %%
 %% That holds for every member an answer can leave out, with no exception: `is_bot', `is_carrier',
 %% `is_satellite', `is_ssh', `is_smtp', `is_web', `is_dns_resolver' and `is_bittorrent', the `type'
-%% inside `asn', and `company' and `abuse', which a lookup without a key or past its full answers
-%% does not carry, are each a missing key there, never `false', an empty binary or an empty map.
+%% inside `asn', and `company' and `abuse', which a free key's answer does not carry, are each a
+%% missing key there, never `false', an empty binary or an empty map.
 %%
 %% <b>Deprecated, and still returned:</b> an address's and an AS's `hosted_domains' and a domain's
 %% `cohosted_domains' are the same objects as `reverse_ip', `reverse_asn' and a domain's `reverse_ip', which

@@ -20,9 +20,9 @@
 -define(DEFAULT_TIMEOUT_MS, 2500).
 -define(DEFAULT_RETRIES, 0).
 
-%% A capped lookup fails every request the same way until the UTC day ends, a plan
-%% changes or the cap is raised, so saying so on each one would be an outage of its
-%% own: once a minute per middleware is the one loud signal a site that fails open gets.
+%% A capped lookup fails every request the same way until the quota resets or the plan
+%% or overage cap changes, so saying so on each one would be an outage of its own:
+%% once a minute per middleware is the one loud signal a site that fails open gets.
 -define(CAPPED_LOG_MS, 60000).
 
 %% The most crawler agents one address is looked up with while it is remembered:
@@ -227,9 +227,9 @@ crawler_pattern() ->
 %% @doc Classify one request.
 %%
 %% A failed LOOKUP is not an error here: it lands on the `error' key and the
-%% request is let through, a capped one (`quota_exceeded', with the basics as its
-%% `result') included: nothing is attached, and the failure is logged at error
-%% level, at most once a minute per core. What CAN fail is a misconfiguration - a condition
+%% request is let through, a capped one (`quota_exceeded', with the answer as its
+%% `result'; none today) included: nothing is attached, and the failure is logged
+%% at error level, at most once a minute per core. What CAN fail is a misconfiguration - a condition
 %% naming a member the plan does not serve, or `allow_bots' sending an agent
 %% that is answered no verdict, with `on_missing_field' set to `error'.
 -spec evaluate(core(), internetdata_selectors:view()) ->
@@ -327,9 +327,9 @@ report_capped(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exce
     Last = atomics:get(Logged, 1),
     case Now - Last >= ?CAPPED_LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok of
         true ->
-            _ = OnError(<<"a lookup failed with quota_exceeded: this organization's lookups with every "
-                          "field are used up, so requests carry no lookup result until its allowance "
-                          "renews or is raised (logged at most once a minute)">>),
+            _ = OnError(<<"a lookup failed with quota_exceeded: this organization's quota is spent, "
+                          "so requests carry no lookup result until it resets or its overage cap is "
+                          "raised (logged at most once a minute)">>),
             ok;
         false ->
             ok
@@ -356,8 +356,8 @@ verified({agent, _}, #{user_agent := #{verdict := <<"verified">>}}) -> true;
 verified(past, #{bot := #{verified := true}}) -> true;
 verified(_Claim, _Result) -> false.
 
-%% An agent was sent and a served answer carries no verdict: a keyless client is never
-%% answered one, so nothing is let through. A bogon is answered locally, with none, and a
+%% An agent was sent and a served answer carries no verdict: only a paid plan's answer
+%% carries one, so nothing is let through. A bogon is answered locally, with none, and a
 %% capped answer never gets here, since it is a failed lookup.
 report_verdict(_Core, {agent, _}, #{user_agent := _}) ->
     ok;
@@ -366,7 +366,7 @@ report_verdict(_Core, {agent, _}, #{is_bogon := true}) ->
 report_verdict(Core, {agent, _}, _Result) ->
     report(Core, [<<"user_agent">>],
            <<"allow_bots sent the request's user agent, and the answer carries no user_agent verdict, "
-             "so no crawler is let through: a keyless client is never answered one">>);
+             "so no crawler is let through: only a paid plan's answer carries one">>);
 report_verdict(_Core, _Claim, _Result) ->
     ok.
 
@@ -452,17 +452,17 @@ warn(Core, Message) ->
     end.
 
 %% `false' is what `os:getenv/1' answers for a variable that is not set, so a core
-%% built from one runs with no key: said once, here, because every lookup then
-%% answers only the basics.
+%% built from one has no key: said once, here, because every lookup then goes out
+%% without one.
 unset_key(#{client := _}, _OnWarn) ->
     ok;
 unset_key(#{api_key := false}, OnWarn) ->
-    _ = OnWarn(<<"api_key is false, which os:getenv/1 answers for an unset variable, so every lookup "
-                 "goes out with no key, on the free plan, which answers the basics">>),
+    _ = OnWarn(<<"api_key is false, which os:getenv/1 answers for an unset variable, so no API key "
+                 "is set: create a free one at https://app.internetdata.io">>),
     ok;
 unset_key(#{api_key := nil}, OnWarn) ->
     _ = OnWarn(<<"api_key is nil, which Elixir's System.get_env/1 answers for an unset variable, so "
-                 "every lookup goes out with no key, on the free plan, which answers the basics">>),
+                 "no API key is set: create a free one at https://app.internetdata.io">>),
     ok;
 unset_key(_Options, _OnWarn) ->
     ok.
