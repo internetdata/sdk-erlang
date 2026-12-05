@@ -49,6 +49,7 @@
     is_resproxy => boolean(),
     is_dcproxy => boolean(),
     is_mobproxy => boolean(),
+    is_ispproxy => boolean(),
     is_pubproxy => boolean(),
     is_hosting => boolean(),
     is_cdn => boolean(),
@@ -67,6 +68,7 @@
     resproxy => proxy(),
     dcproxy => proxy(),
     mobproxy => proxy(),
+    ispproxy => ispproxy(),
     pubproxy => pubproxy(),
     hosting => class(),
     cdn => class(),
@@ -121,6 +123,13 @@
     hits => integer(),
     hits_days_pct => integer(),
     providers_num => integer()
+}.
+-type ispproxy() :: #{
+    provider => binary(),
+    provider_name => binary(),
+    first_seen => binary(),
+    last_seen => binary(),
+    confidence => binary()
 }.
 -type pubproxy() :: #{
     entry => boolean(),
@@ -459,11 +468,11 @@ from_wire(Body) when is_map(Body) ->
 -spec bogon(binary()) -> result().
 bogon(Ip) ->
     Flags = [<<"is_vpn">>, <<"is_tor">>, <<"is_relay">>, <<"is_resproxy">>, <<"is_dcproxy">>,
-             <<"is_mobproxy">>, <<"is_pubproxy">>, <<"is_hosting">>, <<"is_cdn">>, <<"is_bot">>,
+             <<"is_mobproxy">>, <<"is_ispproxy">>, <<"is_pubproxy">>, <<"is_hosting">>, <<"is_cdn">>, <<"is_bot">>,
              <<"is_anycast">>, <<"is_carrier">>, <<"is_satellite">>, <<"is_ssh">>, <<"is_smtp">>, <<"is_web">>,
              <<"is_dns_resolver">>, <<"is_bittorrent">>],
     Details = [<<"vpn">>, <<"tor">>, <<"relay">>, <<"resproxy">>, <<"dcproxy">>, <<"mobproxy">>,
-               <<"pubproxy">>, <<"hosting">>, <<"cdn">>, <<"bot">>, <<"carrier">>, <<"satellite">>,
+               <<"ispproxy">>, <<"pubproxy">>, <<"hosting">>, <<"cdn">>, <<"bot">>, <<"carrier">>, <<"satellite">>,
                <<"ssh">>, <<"smtp">>, <<"dns_resolver">>, <<"bittorrent">>],
     Location = blank([<<"continent">>, <<"continent_name">>, <<"country">>, <<"country_name">>,
                       <<"timezone">>, <<"currency_code">>, <<"currency_name">>, <<"currency_symbol">>,
@@ -596,6 +605,7 @@ key(lookup, <<"is_relay">>) -> is_relay;
 key(lookup, <<"is_resproxy">>) -> is_resproxy;
 key(lookup, <<"is_dcproxy">>) -> is_dcproxy;
 key(lookup, <<"is_mobproxy">>) -> is_mobproxy;
+key(lookup, <<"is_ispproxy">>) -> is_ispproxy;
 key(lookup, <<"is_pubproxy">>) -> is_pubproxy;
 key(lookup, <<"is_hosting">>) -> is_hosting;
 key(lookup, <<"is_cdn">>) -> is_cdn;
@@ -614,6 +624,7 @@ key(lookup, <<"relay">>) -> relay;
 key(lookup, <<"resproxy">>) -> resproxy;
 key(lookup, <<"dcproxy">>) -> dcproxy;
 key(lookup, <<"mobproxy">>) -> mobproxy;
+key(lookup, <<"ispproxy">>) -> ispproxy;
 key(lookup, <<"pubproxy">>) -> pubproxy;
 key(lookup, <<"hosting">>) -> hosting;
 key(lookup, <<"cdn">>) -> cdn;
@@ -660,6 +671,11 @@ key(proxy, <<"last_seen">>) -> last_seen;
 key(proxy, <<"hits">>) -> hits;
 key(proxy, <<"hits_days_pct">>) -> hits_days_pct;
 key(proxy, <<"providers_num">>) -> providers_num;
+key(ispproxy, <<"provider">>) -> provider;
+key(ispproxy, <<"provider_name">>) -> provider_name;
+key(ispproxy, <<"first_seen">>) -> first_seen;
+key(ispproxy, <<"last_seen">>) -> last_seen;
+key(ispproxy, <<"confidence">>) -> confidence;
 key(pubproxy, <<"entry">>) -> entry;
 key(pubproxy, <<"exit">>) -> exit;
 key(pubproxy, <<"protocols">>) -> protocols;
@@ -925,6 +941,7 @@ nested(lookup, <<"relay">>) -> class;
 nested(lookup, <<"resproxy">>) -> proxy;
 nested(lookup, <<"dcproxy">>) -> proxy;
 nested(lookup, <<"mobproxy">>) -> proxy;
+nested(lookup, <<"ispproxy">>) -> ispproxy;
 nested(lookup, <<"pubproxy">>) -> pubproxy;
 nested(lookup, <<"hosting">>) -> class;
 nested(lookup, <<"cdn">>) -> class;

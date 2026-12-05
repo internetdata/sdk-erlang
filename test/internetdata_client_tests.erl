@@ -331,13 +331,49 @@ the_reverse_members_and_a_domains_company_are_read_beside_their_deprecated_twins
     internetdata:close(Client),
     internetdata_stub:stop(Stub).
 
+%% A paid answer's `is_ispproxy' and `ispproxy' say an address is an ISP proxy and whose, with the days and
+%% a confidence but no counts. A confidence no list holds comes back as served, a free key's answer carries
+%% neither key (absent, never false), and a bogon's carries both, false and empty.
+an_isp_proxys_answer_says_so_and_whose_it_is_test() ->
+    Isp = #{<<"provider">> => <<"isp_proxies">>, <<"provider_name">> => <<"ISP Proxies">>,
+            <<"first_seen">> => <<"2026-11-20">>, <<"last_seen">> => <<"2026-12-03">>,
+            <<"confidence">> => <<"medium">>},
+    Paid = fun(Ip, Detail) ->
+        (internetdata_stub:answer(Ip))#{<<"is_ispproxy">> => true, <<"ispproxy">> => Detail}
+    end,
+    Stub = internetdata_stub:start(#{<<"45.83.91.1">> => #{body => Paid(<<"45.83.91.1">>, Isp)},
+                                     <<"45.83.91.2">> => #{body => Paid(<<"45.83.91.2">>,
+                                                                        Isp#{<<"confidence">> => <<"certain">>})},
+                                     <<"45.83.91.3">> => #{body => internetdata_stub:answer(<<"45.83.91.3">>)},
+                                     <<"45.83.91.4">> => #{body => (internetdata_stub:answer(<<"45.83.91.4">>))#{
+                                         <<"is_ispproxy">> => false, <<"ispproxy">> => #{}}}}),
+    C = client(Stub),
+    {ok, Served} = internetdata:lookup(C, <<"45.83.91.1">>),
+    ?assertMatch(#{is_ispproxy := true,
+                   ispproxy := #{provider := <<"isp_proxies">>, provider_name := <<"ISP Proxies">>,
+                                 first_seen := <<"2026-11-20">>, last_seen := <<"2026-12-03">>,
+                                 confidence := <<"medium">>}}, Served),
+    ?assertEqual([confidence, first_seen, last_seen, provider, provider_name],
+                 lists:sort(maps:keys(maps:get(ispproxy, Served)))),
+    {ok, Unknown} = internetdata:lookup(C, <<"45.83.91.2">>),
+    ?assertMatch(#{ispproxy := #{confidence := <<"certain">>}}, Unknown),
+    {ok, Free} = internetdata:lookup(C, <<"45.83.91.3">>),
+    ?assertEqual([error, error], [maps:find(is_ispproxy, Free), maps:find(ispproxy, Free)]),
+    {ok, No} = internetdata:lookup(C, <<"45.83.91.4">>),
+    ?assertMatch(#{is_ispproxy := false, ispproxy := #{}}, No),
+    ?assertEqual(#{}, maps:get(ispproxy, No)),
+    {ok, Bogon} = internetdata:lookup(C, <<"10.0.0.1">>),
+    ?assertMatch(#{is_bogon := true, is_ispproxy := false, ispproxy := #{}}, Bogon),
+    ?assertEqual(#{}, maps:get(ispproxy, Bogon)),
+    internetdata_stub:stop(Stub).
+
 %% A member of another type than the spec's at any depth, a numeric string where
 %% a number is due among them, and a member the spec requires that is missing:
 %% each is an answer the call cannot read, never one handed back as served.
 a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
     L = lookup_ok(),
     #{<<"location">> := Loc, <<"asn">> := Asn, <<"company">> := Company, <<"web">> := [Web],
-      <<"pubproxy">> := Pub, <<"dcproxy">> := Dc, <<"whois">> := Whois} = L,
+      <<"pubproxy">> := Pub, <<"dcproxy">> := Dc, <<"ispproxy">> := Isp, <<"whois">> := Whois} = L,
     A = asn_ok(),
     #{<<"prefixes">> := [Prefix]} = A,
     D = domain_ok(),
@@ -362,6 +398,9 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
         {Ip, L#{<<"web">> => [maps:remove(<<"port">>, Web)]}},
         {Ip, L#{<<"pubproxy">> => Pub#{<<"protocols">> => [null]}}},
         {Ip, L#{<<"dcproxy">> => Dc#{<<"hits">> => <<"3">>}}},
+        {Ip, L#{<<"is_ispproxy">> => <<"true">>}}, {Ip, L#{<<"ispproxy">> => <<"medium">>}},
+        {Ip, L#{<<"ispproxy">> => Isp#{<<"provider">> => 1}}},
+        {Ip, L#{<<"ispproxy">> => Isp#{<<"confidence">> => 1}}},
         {Ip, L#{<<"hosted_domains">> => #{<<"total">> => <<"3">>}}},
         {Ip, L#{<<"reverse_ip">> => <<"x">>}}, {Ip, L#{<<"reverse_ip">> => #{<<"domains">> => []}}},
         {Ip, L#{<<"reverse_ip">> => #{<<"total">> => <<"3">>}}},
@@ -493,6 +532,7 @@ seen_days() ->
     Dom = <<"/domain/example.com">>,
     [{Ip, L, [<<"vpn">>, <<"last_seen">>]}, {Ip, L, [<<"hosting">>, <<"last_seen">>]},
      {Ip, L, [<<"dcproxy">>, <<"first_seen">>]}, {Ip, L, [<<"dcproxy">>, <<"last_seen">>]},
+     {Ip, L, [<<"ispproxy">>, <<"first_seen">>]}, {Ip, L, [<<"ispproxy">>, <<"last_seen">>]},
      {Ip, L, [<<"pubproxy">>, <<"last_seen">>]},
      {Ip, L, [<<"bot">>, <<"first_seen">>]}, {Ip, L, [<<"bot">>, <<"last_seen">>]},
      {Ip, L, [<<"ssh">>, <<"first_seen">>]}, {Ip, L, [<<"ssh">>, <<"last_seen">>]},
@@ -1910,6 +1950,9 @@ lookup_ok() ->
     Proxy = #{<<"provider">> => <<"p">>, <<"provider_name">> => <<"P">>, <<"first_seen">> => <<"2026-10-01">>,
               <<"last_seen">> => <<"2026-11-13">>, <<"hits">> => 3, <<"hits_days_pct">> => 10,
               <<"providers_num">> => 1},
+    Isp = #{<<"provider">> => <<"isp_proxies">>, <<"provider_name">> => <<"ISP Proxies">>,
+            <<"first_seen">> => <<"2026-11-20">>, <<"last_seen">> => <<"2026-12-03">>,
+            <<"confidence">> => <<"medium">>},
     Web = #{<<"port">> => 443, <<"tls_ok">> => true, <<"session_ok">> => true, <<"status_code">> => 301,
             <<"server">> => <<"s">>, <<"location">> => <<"https://example.com/">>, <<"title">> => <<>>,
             <<"cert_subject_cn">> => <<"cn">>, <<"cert_subject_o">> => <<"o">>, <<"cert_issuer_dn">> => <<"dn">>,
@@ -1917,9 +1960,9 @@ lookup_ok() ->
             <<"first_seen">> => <<"2026-08-12">>, <<"last_seen">> => <<"2026-10-31">>},
     Wire = maps:merge(internetdata_stub:answer(<<"1.1.1.1">>), internetdata_stub:paid_flags()),
     Wire#{<<"is_vpn">> => true, <<"is_resproxy">> => false, <<"is_dcproxy">> => true, <<"is_mobproxy">> => false,
-          <<"is_pubproxy">> => true, <<"is_hosting">> => true, <<"is_cdn">> => false, <<"is_web">> => true,
+          <<"is_ispproxy">> => true, <<"is_pubproxy">> => true, <<"is_hosting">> => true, <<"is_cdn">> => false, <<"is_web">> => true,
           <<"vpn">> => Class, <<"hosting">> => Class, <<"cdn">> => #{}, <<"resproxy">> => #{},
-          <<"dcproxy">> => Proxy, <<"mobproxy">> => #{},
+          <<"dcproxy">> => Proxy, <<"mobproxy">> => #{}, <<"ispproxy">> => Isp,
           <<"pubproxy">> => #{<<"entry">> => true, <<"exit">> => false, <<"protocols">> => [<<"http">>],
                               <<"num_ports">> => 2, <<"num_proxies">> => 0, <<"last_seen">> => <<"2026-11-13">>,
                               <<"last_usable">> => <<>>},

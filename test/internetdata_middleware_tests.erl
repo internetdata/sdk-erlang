@@ -276,6 +276,25 @@ a_missing_member_warns_once_or_fails_on_request_test() ->
                  internetdata_middleware:evaluate(Strict, view(undefined, #{}))),
     internetdata_stub:stop(Stub).
 
+%% `is_ispproxy' is a paid plan's: an answer that serves it is judged by it, a served false included, and
+%% one without it, the basics', is a plan gap reported by its name, which never matches under `ignore'.
+an_is_ispproxy_condition_judges_a_served_flag_and_reports_an_absent_one_test() ->
+    Options = #{ip_selector => fixed(?PUBLIC_IP), block_condition => #{is_ispproxy => true},
+                on_missing_field => error},
+    {Paid, PaidCore} = serving(#{<<"is_ispproxy">> => true,
+                                 <<"ispproxy">> => #{<<"confidence">> => <<"medium">>}}, Options),
+    ?assertMatch({ok, #{blocked := true}}, internetdata_middleware:evaluate(PaidCore, view(undefined, #{}))),
+    internetdata_stub:stop(Paid),
+    {No, NoCore} = serving(#{<<"is_ispproxy">> => false, <<"ispproxy">> => #{}}, Options),
+    ?assertMatch({ok, #{blocked := false}}, internetdata_middleware:evaluate(NoCore, view(undefined, #{}))),
+    internetdata_stub:stop(No),
+    {Free, FreeCore} = serving(#{}, Options),
+    ?assertMatch({error, {missing_members, [<<"is_ispproxy">>], _}},
+                 internetdata_middleware:evaluate(FreeCore, view(undefined, #{}))),
+    {ok, Lenient} = core(Free, Options#{on_missing_field => ignore}),
+    ?assertMatch({ok, #{blocked := false}}, internetdata_middleware:evaluate(Lenient, view(undefined, #{}))),
+    internetdata_stub:stop(Free).
+
 %% The AS's `type' is a paid plan's: an answer that carries it is judged by it, and one without it,
 %% the basics', is a plan gap reported by its path, whatever the condition names beside it.
 an_asn_type_condition_judges_a_served_type_and_reports_an_absent_one_test() ->

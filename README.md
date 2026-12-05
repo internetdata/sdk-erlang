@@ -33,7 +33,7 @@ Every call answers `{ok, Term}` or `{error, Error}`. A client holds a cache, whi
 
 ### The Data plan's fields
 
-The Data plan answers every field: `is_vpn`, `is_hosting`, `is_cdn` and the four proxy flags as well, the detail behind each flag (`bot` names whose crawler, monitor or scanner uses the address, and whether its operator vouches for it), the `user_agent` verdict on a user agent you send with the lookup, the city-level location, the company and the whole abuse contact, the AS's type, the whois records and the domains that resolve to the address (`reverse_ip`: a count and the 10 most popular):
+The Data plan answers every field: `is_vpn`, `is_hosting`, `is_cdn` and the five proxy flags as well, the detail behind each flag (`bot` names whose crawler, monitor or scanner uses the address, and whether its operator vouches for it), the `user_agent` verdict on a user agent you send with the lookup, the city-level location, the company and the whole abuse contact, the AS's type, the whois records and the domains that resolve to the address (`reverse_ip`: a count and the 10 most popular):
 
 ```erlang
 {ok, Result} = internetdata:lookup(Client, <<"146.70.116.130">>),
@@ -44,6 +44,8 @@ maps:get(name, maps:get(company, Result)).       % who the address belongs to, o
 ```
 
 A detail map that is present but empty (`#{}`, or `[]` for `web`) means the flag above it is false. A populated one always carries every one of its keys.
+
+`is_ispproxy` and `ispproxy` are on the Data plan too: an ISP proxy, a proxy server in a datacenter on address space an internet service provider registers or announces, so you can treat it apart from a datacenter proxy. `ispproxy` names the `provider`, the days it was first and last seen (`first_seen`, `last_seen`) and how sure we are (`confidence`).
 
 ### The user agent of the request you are deciding on
 
