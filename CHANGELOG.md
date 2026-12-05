@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.2.0 - 2026-12-05
+
+### Features
+
+- Read whether an address is an ISP proxy: is_ispproxy and ispproxy ([`f4727d9`](https://github.com/internetdata/sdk-erlang/commit/f4727d9b79f0b71cea41a390d1430274e82646c6))
+
+### Fixes
+
+- Docs: a free key answers the basics on its quota, and examples pass a key ([`bd1115e`](https://github.com/internetdata/sdk-erlang/commit/bd1115e3ac48321d98422e940649626d6425ca99))
+
 ## 2.1.0 - 2026-12-03
 
 ### Features
