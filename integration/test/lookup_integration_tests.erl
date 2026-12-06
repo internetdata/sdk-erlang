@@ -5,9 +5,10 @@
 %% served answer must satisfy on any plan: the members the spec requires, a
 %% plan-gated member ABSENT rather than false when the plan leaves it out, and a
 %% key's answer carrying at least what a keyless one does. The key's organization
-%% usually has its day's lookups with every field spent, so a keyed lookup is
-%% EITHER an answer with `cap_reached' false OR the `quota_exceeded' error whose
-%% `result' has it true: asserted by that relation, never by a count.
+%% is on the free plan and shares its quota with every CI run, so a keyed lookup
+%% is EITHER the basics with `cap_reached' false OR the spent quota's
+%% `quota_exceeded' error, a 429 with no answer, sent once: asserted by that
+%% relation, never by a count.
 -module(lookup_integration_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -16,6 +17,11 @@
 %% Cloudflare's resolver: stable, and on every plan an anycast address.
 -define(PROBE, <<"1.1.1.1">>).
 -define(OTHER, <<"8.8.8.8">>).
+%% What only a paid plan's answer carries: a free key's answer has none of them.
+-define(PAID, [<<"is_vpn">>, <<"is_hosting">>, <<"is_cdn">>, <<"is_resproxy">>, <<"is_dcproxy">>,
+               <<"is_mobproxy">>, <<"is_ispproxy">>, <<"is_pubproxy">>, <<"vpn">>, <<"resproxy">>,
+               <<"dcproxy">>, <<"mobproxy">>, <<"ispproxy">>, <<"pubproxy">>, <<"company">>,
+               <<"abuse">>]).
 
 a_lookup_without_a_key_answers_the_basics_test_() ->
     each_env(fun(Env) ->
@@ -117,21 +123,23 @@ keyed() ->
 
     Answer = internetdata:lookup(Client, ?PROBE),
     ?assert(staging_recorder:carried_key(Recorder), "the key never reached the wire"),
+    %% Counted before `my_entitlement' joins this recorder.
+    Sent = staging_recorder:requests(Recorder),
     {ok, Basics} = internetdata:lookup(Keyless, ?PROBE),
     {ok, Entitlement} = internetdata:my_entitlement(Client),
 
-    %% Whole while the organization's lookups with every field last, capped once they are
-    %% spent: then the error, which still carries the basics as its result.
-    Served = case Answer of
-        {ok, #{cap_reached := false} = Whole} ->
-            Whole;
-        {error, #{kind := quota_exceeded, retryable := false, status := 200,
-                  result := #{cap_reached := true} = Capped}} ->
-            Capped
+    %% The basics while the organization's quota lasts: every paid member absent and
+    %% `cap_reached' false. Past it, a 429 without `Retry-After', no answer to compare.
+    case Answer of
+        {ok, #{cap_reached := false, raw := Raw} = Served} ->
+            [?assertNot(maps:is_key(Member, Raw), binary_to_list(<<"the key's answer carries ", Member/binary>>))
+             || Member <- ?PAID],
+            Keys = wire_keys(Served),
+            [?assert(lists:member(Key, Keys), binary_to_list(<<"the key's answer drops ", Key/binary>>))
+             || Key <- wire_keys(Basics)];
+        {error, #{kind := quota_exceeded, retryable := false, status := 429}} ->
+            ?assertEqual(1, Sent, "a spent quota is never retried")
     end,
-    Keys = wire_keys(Served),
-    [?assert(lists:member(Key, Keys), binary_to_list(<<"the key's answer drops ", Key/binary>>))
-     || Key <- wire_keys(Basics)],
     ?assertMatch(#{plan := #{key := _, tier := _}, usage := #{requests := _}}, Entitlement),
     done(Client, Recorder),
     done(Keyless, KeylessRecorder).
