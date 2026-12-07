@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.3.0 - 2026-12-07
+
+### Fixes
+
+- Spec 2026.12.06: is_pubproxy names its 90-day window; list and downloads document a 503 ([`d2a880f`](https://github.com/internetdata/sdk-erlang/commit/d2a880f0cee1311bd2a1b19193c418788abca374))
+- Middleware: log a spent quota (429 quota_exceeded) once a minute ([`73f427a`](https://github.com/internetdata/sdk-erlang/commit/73f427abc68c55205128676f5d61eed6279d11e7))
+
 ## 2.2.0 - 2026-12-05
 
 ### Features
