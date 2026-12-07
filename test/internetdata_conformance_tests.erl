@@ -138,7 +138,9 @@ assert_raises(#{<<"kind">> := Kind, <<"retryable">> := Retryable, <<"status">> :
     ?assertEqual(Message, maps:get(message, Error)).
 
 %% What an answer holds: `present' as served, `objects' decoded, `empty' ones empty, every
-%% `absent' member a missing key, and each `absentIn' member missing from its object. A member the
+%% `absent' member a missing key, each `absentIn' member missing from its object, and each
+%% `presentIn' member of an object with the value the corpus gives it, so a decoder that reads one
+%% member into another fails. A member the
 %% plan does not answer is a missing key with no exception: no flag reads false, no `type' empty,
 %% and no `company' or `abuse' an empty map.
 assert_answer(Call, Body, Expect, Result) ->
@@ -161,7 +163,14 @@ assert_answer(Call, Body, Expect, Result) ->
     maps:foreach(fun(Obj, Keys) ->
         Got = maps:get(atom(Obj), Result),
         [?assertEqual({Obj, K, error}, {Obj, K, maps:find(atom(K), Got)}) || K <- Keys]
-    end, maps:get(<<"absentIn">>, Expect, #{})).
+    end, maps:get(<<"absentIn">>, Expect, #{})),
+    maps:foreach(fun(Obj, Members) ->
+        Got = maps:get(atom(Obj), Result, #{}),
+        maps:foreach(fun(K, V) ->
+            [{Key, Want}] = maps:to_list(decoded(Call, Obj, #{K => V})),
+            ?assertEqual({Obj, K, Want}, {Obj, K, maps:get(Key, Got, missing)})
+        end, Members)
+    end, maps:get(<<"presentIn">>, Expect, #{})).
 
 lookup_call(<<"lookup">>, Ip) ->
     {Ip, fun(Client) -> internetdata:lookup(Client, Ip) end};
