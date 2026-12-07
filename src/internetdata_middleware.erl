@@ -20,9 +20,9 @@
 -define(DEFAULT_TIMEOUT_MS, 2500).
 -define(DEFAULT_RETRIES, 0).
 
-%% A capped lookup fails every request the same way until the quota resets or the plan
-%% or overage cap changes, so saying so on each one would be an outage of its own:
-%% once a minute per middleware is the one loud signal a site that fails open gets.
+%% A spent quota, a 429 or a capped answer, fails every request the same way until the quota
+%% resets or the plan or overage cap changes, so saying so on each one would be an outage of
+%% its own: once a minute per middleware is the one loud signal a site that fails open gets.
 -define(CAPPED_LOG_MS, 60000).
 
 %% The most crawler agents one address is looked up with while it is remembered:
@@ -63,7 +63,7 @@
     on_missing_field => warn | error | ignore,
     %% Where warnings go. Defaults to logger:warning/1.
     on_warn => fun((binary()) -> any()),
-    %% Where the error of a capped lookup goes, at most once a minute. Defaults to
+    %% Where the error of a spent quota goes, at most once a minute. Defaults to
     %% logger:error/1.
     on_error => fun((binary()) -> any())
 }.
@@ -93,7 +93,7 @@
     on_warn := fun((binary()) -> any()),
     warned := reference(),
     on_error := fun((binary()) -> any()),
-    %% When a capped lookup was last logged, in milliseconds of `erlang:monotonic_time/1'.
+    %% When a spent quota was last logged, in milliseconds of `erlang:monotonic_time/1'.
     capped_log := atomics:atomics_ref()
 }.
 
@@ -165,7 +165,7 @@ build(Options) ->
             }}
     end.
 
-%% Set a minute back, so the first capped lookup is logged.
+%% Set a minute back, so the first spent quota is logged.
 never_logged() ->
     Ref = atomics:new(1, [{signed, true}]),
     ok = atomics:put(Ref, 1, erlang:monotonic_time(millisecond) - ?CAPPED_LOG_MS),
@@ -227,11 +227,11 @@ crawler_pattern() ->
 %% @doc Classify one request.
 %%
 %% A failed LOOKUP is not an error here: it lands on the `error' key and the
-%% request is let through, a capped one (`quota_exceeded', with the answer as its
-%% `result'; none today) included: nothing is attached, and the failure is logged
-%% at error level, at most once a minute per core. What CAN fail is a misconfiguration - a condition
-%% naming a member the plan does not serve, or `allow_bots' sending an agent
-%% that is answered no verdict, with `on_missing_field' set to `error'.
+%% request is let through, a spent quota's `quota_exceeded' (the 429, or an answer carrying
+%% `cap_reached' true, which none does today) included: nothing is attached, and the failure is
+%% logged at error level, naming `quota_exceeded', at most once a minute per core. What CAN fail
+%% is a misconfiguration - a condition naming a member the plan does not serve, or `allow_bots'
+%% sending an agent that is answered no verdict, with `on_missing_field' set to `error'.
 -spec evaluate(core(), internetdata_selectors:view()) ->
     {ok, lookup()} | {error, {missing_members, [binary()], binary()}}.
 evaluate(Core, View) ->
@@ -318,11 +318,12 @@ classify(Core, Ip, Claim) ->
             end
     end.
 
-%% A capped answer is a failed lookup that nobody sees fail: the request goes on without
-%% what the lookup was for. The first one in a minute says so at error level, and the rest
-%% of that minute's are not logged. Of everyone failing at once, one process wins the
-%% exchange and logs.
-report_capped(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exceeded, result := _}) ->
+%% A spent quota is a failed lookup that nobody sees fail: the request goes on without
+%% what the lookup was for. A 429 carries no answer and a capped answer carries one, and both
+%% are logged here, a minute's one line for the two together. The first in a minute says so at
+%% error level, and the rest of that minute's are not logged. Of everyone failing at once, one
+%% process wins the exchange and logs.
+report_capped(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exceeded}) ->
     Now = erlang:monotonic_time(millisecond),
     Last = atomics:get(Logged, 1),
     case Now - Last >= ?CAPPED_LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok of

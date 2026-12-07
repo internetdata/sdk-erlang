@@ -98,7 +98,139 @@ a_capped_lookup_is_logged_once_a_minute_at_error_level_test() ->
     ?assertMatch([_, _], seen(Errors)),
     internetdata_stub:stop(Stub).
 
-%% Nothing but a capped answer is logged as one: a failing lookup says nothing at error level
+%% A key past its quota is refused with a 429 `quota_exceeded', with no Retry-After and no answer to
+%% carry. It fails the lookup as a capped answer does: nothing is attached, no condition is
+%% evaluated, the request is let through (`fail_closed' refuses it), and it is logged at error
+%% level, naming `quota_exceeded', at most once a minute per core.
+corpus_a_spent_quota_fails_open_and_closed_only_when_asked_test() ->
+    #{<<"status">> := Status, <<"headers">> := Headers, <<"body">> := Body, <<"condition">> := Condition,
+      <<"expect">> := Expect} = Case = corpus(<<"quotaSpent">>),
+    #{<<"failOpen">> := Open, <<"failClosed">> := Closed, <<"log">> := Log} = Expect,
+    ?assertEqual(maps:get(<<"log">>, maps:get(<<"expect">>, corpus(<<"capped">>))), Log),
+    ?assertEqual(429, Status),
+    ?assertEqual(#{}, Headers),
+    ?assertEqual([<<"error">>], maps:keys(Body)),
+    ?assertEqual(60, maps:get(<<"atMostPerSeconds">>, Log)),
+    ?assertEqual([<<"body">>, <<"condition">>, <<"expect">>, <<"headers">>, <<"status">>, <<"why">>],
+                 lists:sort(maps:keys(Case))),
+    Stub = internetdata_stub:start(#{?PUBLIC_IP => #{status => Status, headers => Headers, body => Body}}),
+    Errors = collector(),
+    {ok, Opened} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), block_condition => Condition,
+                                on_error => sink(Errors)}),
+    {ok, Found} = internetdata_middleware:evaluate(Opened, view(undefined, #{})),
+    ?assertEqual(not maps:get(<<"passes">>, Open), maps:get(blocked, Found)),
+    ?assertEqual(maps:get(<<"attached">>, Open), maps:get(result, Found) =/= undefined),
+    ?assertMatch(#{kind := quota_exceeded, retryable := false, status := 429}, maps:get(error, Found)),
+    ?assertEqual(error, maps:find(result, maps:get(error, Found))),
+
+    {ok, Refusing} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), block_condition => Condition,
+                                  fail_closed => true, on_error => sink(Errors)}),
+    {ok, Blocked} = internetdata_middleware:evaluate(Refusing, view(undefined, #{})),
+    ?assertEqual(not maps:get(<<"passes">>, Closed), maps:get(blocked, Blocked)),
+    ?assertEqual(undefined, maps:get(result, Blocked)),
+
+    %% One line per core: each of the two has logged once, naming what the corpus says.
+    Lines = seen(Errors),
+    ?assertEqual(2, length(Lines)),
+    [?assertNotEqual(nomatch, binary:match(Line, maps:get(<<"names">>, Log))) || Line <- Lines],
+    internetdata_stub:stop(Stub).
+
+%% With no condition either: the lookup failed, so nothing is attached.
+a_spent_quota_attaches_nothing_with_no_condition_test() ->
+    Stub = spent_quota(),
+    Errors = collector(),
+    {ok, Core} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), on_error => sink(Errors)}),
+    ?assertMatch({ok, #{blocked := false, ip := ?PUBLIC_IP, result := undefined,
+                        error := #{kind := quota_exceeded, status := 429}}},
+                 internetdata_middleware:evaluate(Core, view(undefined, #{}))),
+    ?assertMatch([_], seen(Errors)),
+    internetdata_stub:stop(Stub).
+
+%% Many requests past the quota log once in the minute, naming no figure and no plan; a minute
+%% later the next one logs again; a core of its own has its own minute.
+a_spent_quota_logs_at_most_once_a_minute_per_core_test() ->
+    Stub = spent_quota(),
+    Errors = collector(),
+    {ok, Core} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), block_condition => #{is_vpn => true},
+                              on_error => sink(Errors)}),
+    [{ok, _} = internetdata_middleware:evaluate(Core, view(undefined, #{})) || _ <- lists:seq(1, 25)],
+    [Line] = seen(Errors),
+    ?assertNotEqual(nomatch, binary:match(Line, <<"quota_exceeded">>)),
+    ?assertEqual(nomatch, binary:match(Line, <<"plan">>)),
+    ?assertEqual(nomatch, re:run(Line, "[0-9]", [{capture, none}])),
+
+    Other = collector(),
+    {ok, Second} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), block_condition => #{is_vpn => true},
+                                on_error => sink(Other)}),
+    {ok, _} = internetdata_middleware:evaluate(Second, view(undefined, #{})),
+    ?assertMatch([_], seen(Other)),
+    ?assertMatch([_], seen(Errors)),
+
+    #{capped_log := Logged} = Core,
+    Minute = maps:get(<<"atMostPerSeconds">>, maps:get(<<"log">>, maps:get(<<"expect">>, corpus(<<"quotaSpent">>)))) * 1000,
+    ok = atomics:sub(Logged, 1, Minute - 1000),
+    {ok, _} = internetdata_middleware:evaluate(Core, view(undefined, #{})),
+    ?assertMatch([_], seen(Errors)),
+    ok = atomics:sub(Logged, 1, 1000),
+    {ok, _} = internetdata_middleware:evaluate(Core, view(undefined, #{})),
+    ?assertMatch([_, _], seen(Errors)),
+    internetdata_stub:stop(Stub).
+
+%% The two ways a quota is spent share one minute: a capped answer and a 429 on one core are one line.
+a_capped_answer_and_a_spent_quota_share_one_minute_test() ->
+    #{<<"body">> := Capped} = corpus(<<"capped">>),
+    CappedIp = maps:get(<<"ip">>, Capped),
+    #{<<"status">> := Status, <<"body">> := Spent} = corpus(<<"quotaSpent">>),
+    Refused = <<"45.83.91.2">>,
+    Stub = internetdata_stub:start(#{CappedIp => #{body => Capped},
+                                     Refused => #{status => Status, body => Spent}}),
+    Select = fun(View) -> (maps:get(header, View))(<<"x-ip">>) end,
+    Evaluate = fun(Core, Ip) ->
+        {ok, _} = internetdata_middleware:evaluate(Core, view(undefined, #{<<"x-ip">> => Ip}))
+    end,
+    Errors = collector(),
+    {ok, Core} = core(Stub, #{ip_selector => Select, block_condition => #{is_vpn => true},
+                              on_error => sink(Errors)}),
+    Evaluate(Core, Refused),
+    ?assertMatch([_], seen(Errors)),
+    [Evaluate(Core, Ip) || Ip <- [CappedIp, Refused, CappedIp]],
+    ?assertMatch([_], seen(Errors)),
+
+    Reverse = collector(),
+    {ok, Other} = core(Stub, #{ip_selector => Select, block_condition => #{is_vpn => true},
+                               on_error => sink(Reverse)}),
+    Evaluate(Other, CappedIp),
+    ?assertMatch([_], seen(Reverse)),
+    [Evaluate(Other, Ip) || Ip <- [Refused, CappedIp, Refused]],
+    ?assertMatch([_], seen(Reverse)),
+    internetdata_stub:stop(Stub).
+
+%% A failure that is no spent quota never writes the line: a 429 that carries a Retry-After is a
+%% rate limit, and the rest are a server error, a refused key and a bad request.
+a_failure_that_is_no_spent_quota_logs_nothing_test_() ->
+    Failures = [{<<"a rate limit">>, 429, #{<<"Retry-After">> => <<"30">>}, rate_limited},
+                {<<"a server error">>, 500, #{}, server_error},
+                {<<"a refused key">>, 401, #{}, unauthorized},
+                {<<"a forbidden key">>, 403, #{}, forbidden},
+                {<<"a bad request">>, 400, #{}, bad_request}],
+    [{binary_to_list(Name), fun() ->
+        Stub = internetdata_stub:start(#{?PUBLIC_IP => #{status => Status, headers => Headers,
+                                                       body => #{<<"error">> => <<"quota_exceeded">>}}}),
+        Errors = collector(),
+        {ok, Core} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), block_condition => #{is_vpn => true},
+                                  on_error => sink(Errors)}),
+        [?assertMatch({ok, #{error := #{kind := Kind}}},
+                      internetdata_middleware:evaluate(Core, view(undefined, #{})))
+         || _ <- lists:seq(1, 3)],
+        ?assertEqual([], seen(Errors)),
+        internetdata_stub:stop(Stub)
+     end} || {Name, Status, Headers, Kind} <- Failures].
+
+spent_quota() ->
+    #{<<"body">> := Body, <<"status">> := Status, <<"headers">> := Headers} = corpus(<<"quotaSpent">>),
+    internetdata_stub:start(#{?PUBLIC_IP => #{status => Status, headers => Headers, body => Body}}).
+
+%% Nothing but a spent quota is logged as one: a failing lookup says nothing at error level
 %% here, and a lookup with the full answer none.
 only_a_capped_lookup_is_logged_at_error_level_test() ->
     Errors = collector(),
