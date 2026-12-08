@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.3.1 - 2026-12-08
+
+### Fixes
+
+- Middleware: allow_bots sends the User-Agent of 36 more named crawlers ([`0c034f1`](https://github.com/internetdata/sdk-erlang/commit/0c034f1af43ae041466ec107b7b95e1b1af97fe2))
+
 ## 2.3.0 - 2026-12-07
 
 ### Fixes
