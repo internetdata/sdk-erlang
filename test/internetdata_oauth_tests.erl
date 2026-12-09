@@ -35,6 +35,31 @@ each_operation_requests_its_own_method_and_path_test_() ->
          end || {Endpoint, Operation, Args} <- Operations]
     end}.
 
+%% The OAuth host of a base URL is its apex, and any other base URL as given, as the corpus says.
+%% The `http' hook sees each URL as the client built it, so a case needs no host that answers.
+the_oauth_host_is_the_base_url_apex_and_any_other_base_url_as_given_test_() ->
+    #{<<"cases">> := Cases} = oauth(<<"apex">>),
+    #{<<"metadata">> := #{<<"path">> := Metadata}, <<"deviceAuthorization">> := #{<<"path">> := Device}} =
+        oauth(<<"endpoints">>),
+    [?_assert(length(Cases) >= 12) |
+     [{binary_to_list(Base), fun() ->
+          Parent = self(),
+          Http = fun(#{url := Url}) ->
+              Parent ! {requested, Url},
+              {ok, #{status => 404, headers => [], body => <<"{}">>}}
+          end,
+          Client = internetdata:new(#{base_url => Base, http => Http, retries => 0}),
+          _ = internetdata:oauth_metadata(Client),
+          _ = internetdata:oauth_device_authorization(Client, ?CLIENT_ID),
+          _ = internetdata:database_list(Client),
+          {ok, Url} = internetdata:oauth_authorization_url(Client, ?CLIENT_ID, <<"http://127.0.0.1/cb">>, <<"c">>),
+          Api = string:trim(Base, trailing, "/"),
+          ?assertEqual([<<Apex/binary, Metadata/binary>>, <<Apex/binary, Device/binary>>,
+                        <<Api/binary, "/api/v2/database/list">>],
+                       requested([])),
+          ?assertMatch(<<Apex:(byte_size(Apex))/binary, "/oauth/authorize?", _/binary>>, Url)
+      end} || #{<<"baseUrl">> := Base, <<"apex">> := Apex} <- Cases]].
+
 every_form_leaves_encoded_exactly_as_the_corpus_says_test_() ->
     {timeout, 60, fun() ->
         #{<<"contentType">> := Type, <<"cases">> := Main} = oauth(<<"forms">>),
@@ -608,6 +633,13 @@ ask_clock(Pid, Message) ->
     Pid ! {self(), Ref, Message},
     receive
         {Ref, Reply} -> Reply
+    end.
+
+requested(Acc) ->
+    receive
+        {requested, Url} -> requested([Url | Acc])
+    after 0 ->
+        lists:reverse(Acc)
     end.
 
 oauth(Key) ->
