@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.4.0 - 2026-12-10
+
+### Features
+
+- Middleware: warn of an option it does not read, naming the nearest one ([`13efebf`](https://github.com/internetdata/sdk-erlang/commit/13efebf365162155a1c6059acd5331adda7e3fd9))
+
+### Fixes
+
+- Middleware: allow_bots sends the User-Agent of 5 more named crawlers ([`cc7acce`](https://github.com/internetdata/sdk-erlang/commit/cc7acce94efa4e184ed819031606338948bfbd06))
+- Five more crawler terms, and five more OAuth host test vectors ([`8726a11`](https://github.com/internetdata/sdk-erlang/commit/8726a11dea3dc5041dcab8deaa5ba60791a6b5fc))
+
 ## 2.3.1 - 2026-12-08
 
 ### Fixes
