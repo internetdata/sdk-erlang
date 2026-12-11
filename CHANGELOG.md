@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.5.0 - 2026-12-11
+
+### Features
+
+- Read the domains an organization's IP ranges are listed under: ip_ranges.domains and a range's domain ([`8921443`](https://github.com/internetdata/sdk-erlang/commit/89214439e0d6cd869d9d1a61799ddb5418833c48))
+- Middleware: allow_bots sends the User-Agent of 9 more named crawlers ([`cf93766`](https://github.com/internetdata/sdk-erlang/commit/cf9376686b719fee0e250a91528dbbd4b7a23090))
+
 ## 2.4.0 - 2026-12-10
 
 ### Features
