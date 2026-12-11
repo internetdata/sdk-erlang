@@ -409,12 +409,19 @@
     redirects_to := binary(),
     total := integer(),
     ipv4 := integer(),
+    domains => [ip_ranges_domain()],
     ranges := [ip_range()]
+}.
+-type ip_ranges_domain() :: #{
+    domain := binary(),
+    total := integer(),
+    ipv4 := integer()
 }.
 -type ip_range() :: #{
     range := binary(),
     name := binary(),
-    country := binary()
+    country := binary(),
+    domain => binary()
 }.
 -type disposable() :: #{
     confidence => binary(),
@@ -891,10 +898,15 @@ key(ip_ranges, <<"domain">>) -> domain;
 key(ip_ranges, <<"redirects_to">>) -> redirects_to;
 key(ip_ranges, <<"total">>) -> total;
 key(ip_ranges, <<"ipv4">>) -> ipv4;
+key(ip_ranges, <<"domains">>) -> domains;
 key(ip_ranges, <<"ranges">>) -> ranges;
+key(ip_ranges_domain, <<"domain">>) -> domain;
+key(ip_ranges_domain, <<"total">>) -> total;
+key(ip_ranges_domain, <<"ipv4">>) -> ipv4;
 key(ip_range, <<"range">>) -> range;
 key(ip_range, <<"name">>) -> name;
 key(ip_range, <<"country">>) -> country;
+key(ip_range, <<"domain">>) -> domain;
 key(disposable, <<"confidence">>) -> confidence;
 key(disposable, <<"providers">>) -> providers;
 key(disposable, <<"first_seen">>) -> first_seen;
@@ -984,6 +996,7 @@ nested(dns, <<"aaaa">>) -> dns_address;
 nested(dns, <<"mx">>) -> dns_mx;
 nested(dns, <<"ns">>) -> dns_ns;
 nested(dns, <<"cname">>) -> dns_cname;
+nested(ip_ranges, <<"domains">>) -> ip_ranges_domain;
 nested(ip_ranges, <<"ranges">>) -> ip_range;
 nested(entitlement, <<"apikey">>) -> entitlement_apikey;
 nested(entitlement, <<"plan">>) -> entitlement_plan;

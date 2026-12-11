@@ -303,6 +303,37 @@ a_paid_domain_answer_reads_its_hosting_web_and_referrers_test() ->
     ?assertEqual(#{total => 0, domains => []}, maps:get(backlinks, D)),
     internetdata_stub:stop(Stub).
 
+%% The domains an organization's IP ranges are listed under, each with its own counts, and the
+%% domain a range is listed under, read with atom keys; a range with none has no `domain' key.
+a_paid_domain_answer_reads_the_domains_its_ip_ranges_are_listed_under_test() ->
+    D = domain_ok(),
+    Stub = internetdata_stub:start(#{
+        <<"/domain/example.com">> => #{body => D#{<<"ip_ranges">> => grouped_ranges(maps:get(<<"ip_ranges">>, D))}}}),
+    {ok, Answer} = internetdata:lookup_domain(client(Stub), <<"example.com">>),
+    #{ip_ranges := Ranges} = Answer,
+    ?assertEqual([#{domain => <<"example.com">>, total => 2, ipv4 => 512},
+                  #{domain => <<"example.net">>, total => 1, ipv4 => 256}],
+                 maps:get(domains, Ranges)),
+    ?assertEqual(3, maps:get(total, Ranges)),
+    ?assertEqual([#{range => <<"192.0.2.0/24">>, name => <<"EXAMPLE-NET">>, country => <<"US">>,
+                    domain => <<"example.com">>},
+                  #{range => <<"198.51.100.0/24">>, name => <<"EXAMPLE-TWO">>, country => <<"US">>,
+                    domain => <<"example.net">>},
+                  #{range => <<"203.0.113.0/24">>, name => <<"EXAMPLE-THREE">>, country => <<"US">>}],
+                 maps:get(ranges, Ranges)),
+    internetdata_stub:stop(Stub).
+
+%% An answer without them, as every answer is until the API serves them, has neither key.
+a_paid_domain_answer_without_the_domains_has_neither_key_test() ->
+    Stub = internetdata_stub:start(#{<<"/domain/example.com">> => #{body => domain_ok()}}),
+    {ok, Answer} = internetdata:lookup_domain(client(Stub), <<"example.com">>),
+    #{ip_ranges := Ranges} = Answer,
+    ?assertEqual(error, maps:find(domains, Ranges)),
+    ?assertMatch([#{range := <<"192.0.2.0/24">>}], maps:get(ranges, Ranges)),
+    [Range] = maps:get(ranges, Ranges),
+    ?assertEqual(error, maps:find(domain, Range)),
+    internetdata_stub:stop(Stub).
+
 %% The reverse members and a domain's company are read with atom keys, beside the deprecated
 %% `hosted_domains' and `cohosted_domains' that are still served and read as before.
 the_reverse_members_and_a_domains_company_are_read_beside_their_deprecated_twins_test() ->
@@ -381,6 +412,8 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
       <<"cohosted_domains">> := Cohosted, <<"reverse_ip">> := Reverse, <<"reverse_ns">> := ReverseNs,
       <<"reverse_mx">> := ReverseMx, <<"company">> := DomainCompany} = D,
     #{<<"asn">> := HostAsn} = Host,
+    GroupedRanges = grouped_ranges(Ranges),
+    #{<<"domains">> := [RangesDomain | _], <<"ranges">> := [Range | _]} = GroupedRanges,
     E = entitlement_ok(),
     #{<<"apikey">> := Key, <<"plan">> := Plan, <<"usage">> := Usage} = E,
     Ip = <<"/1.1.1.1">>,
@@ -426,6 +459,22 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
         {<<"/domain/example.com">>,
          D#{<<"dns">> => Dns#{<<"a">> => [#{<<"ip">> => 1, <<"last_seen">> => <<"x">>}]}}},
         {<<"/domain/example.com">>, D#{<<"ip_ranges">> => Ranges#{<<"ranges">> => [#{}]}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"ranges">> => [null]}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"ranges">> => #{}}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => <<"example.com">>}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => #{}}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => 5}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => [null]}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => [<<"example.com">>]}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => [[]]}}},
+        {<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => [#{}]}}}
+    ] ++ [{<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"domains">> => [Entry]}}}
+          || Entry <- [maps:remove(Member, RangesDomain) || Member <- [<<"domain">>, <<"total">>, <<"ipv4">>]]
+                 ++ [RangesDomain#{Member => Value}
+                     || {Member, Values} <- [{<<"domain">>, [null, 5]}, {<<"total">>, [null, <<"1">>, 1.5]},
+                                             {<<"ipv4">>, [null, <<"256">>, 1.5]}], Value <- Values]]
+      ++ [{<<"/domain/example.com">>, D#{<<"ip_ranges">> => GroupedRanges#{<<"ranges">> => [Range#{<<"domain">> => Value}, Range]}}}
+          || Value <- [5, [], #{}, true]] ++ [
         {<<"/domain/example.com">>, D#{<<"disposable">> => #{<<"providers">> => [1]}}},
         {<<"/domain/example.com">>, D#{<<"hosting">> => [1]}},
         {<<"/domain/example.com">>, D#{<<"hosting">> => [maps:remove(<<"asn">>, Host)]}},
@@ -1960,6 +2009,19 @@ asn_ok() ->
                            <<"rpki_status">> => <<"not_found">>, <<"first_seen">> => <<"2021-03-02">>,
                            <<"country">> => <<"AT">>, <<"size">> => 256, <<"other_origins">> => [9009]}],
       <<"cap_reached">> => false}.
+
+%% An organization's ranges as the API serves a group of its domains: the ranges under two of them,
+%% and a third listed under none.
+grouped_ranges(Ranges) ->
+    [First] = maps:get(<<"ranges">>, Ranges),
+    Ranges#{<<"total">> => 3, <<"ipv4">> => 768,
+            <<"domains">> => [#{<<"domain">> => <<"example.com">>, <<"total">> => 2, <<"ipv4">> => 512},
+                              #{<<"domain">> => <<"example.net">>, <<"total">> => 1, <<"ipv4">> => 256}],
+            <<"ranges">> => [First#{<<"domain">> => <<"example.com">>},
+                             #{<<"range">> => <<"198.51.100.0/24">>, <<"name">> => <<"EXAMPLE-TWO">>,
+                               <<"country">> => <<"US">>, <<"domain">> => <<"example.net">>},
+                             #{<<"range">> => <<"203.0.113.0/24">>, <<"name">> => <<"EXAMPLE-THREE">>,
+                               <<"country">> => <<"US">>}]}.
 
 domain_ok() ->
     Seen = <<"2026-11-08">>,

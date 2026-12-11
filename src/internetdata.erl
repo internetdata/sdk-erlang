@@ -276,8 +276,9 @@ lookup_domain(Client, Domain) ->
 %% @doc What InternetData knows about one domain: whether it is registered and
 %% which record types it has on every plan, and on a paid one the records, the
 %% network announcing each address, the other domains on its first IPv4 address,
-%% its organization's IP ranges, whether it is disposable, what its home page says
-%% and links to, and the domains whose home page redirects or links to it.
+%% its organization's IP ranges and the domains they are listed under, whether it is
+%% disposable, what its home page says and links to, and the domains whose home page
+%% redirects or links to it.
 %%
 %% `Domain' is sent as given, and the API normalizes it; one it cannot read is a
 %% `bad_request'. Never cached. `Options' is {@link lookup/3}'s, and so is its
@@ -1250,10 +1251,13 @@ domain_shape() ->
     Dns = {object, [{<<"a">>, {list, Address}, true}, {<<"aaaa">>, {list, Address}, true},
                     {<<"mx">>, {list, Mx}, true}, {<<"ns">>, {list, Ns}, true},
                     {<<"cname">>, {list, Cname}, true}]},
-    Range = {object, [{<<"range">>, string, true}, {<<"name">>, string, true}, {<<"country">>, string, true}]},
+    Range = {object, [{<<"range">>, string, true}, {<<"name">>, string, true}, {<<"country">>, string, true},
+                      {<<"domain">>, string, false}]},
+    RangeDomain = {object, [{<<"domain">>, string, true}, {<<"total">>, integer, true},
+                            {<<"ipv4">>, integer, true}]},
     Ranges = {object, [{<<"domain">>, string, true}, {<<"redirects_to">>, string, true},
                        {<<"total">>, integer, true}, {<<"ipv4">>, integer, true},
-                       {<<"ranges">>, {list, Range}, true}]},
+                       {<<"domains">>, {list, RangeDomain}, false}, {<<"ranges">>, {list, Range}, true}]},
     Disposable = {object, [{<<"confidence">>, string, false}, {<<"providers">>, {list, string}, false},
                            {<<"first_seen">>, date, false}, {<<"last_seen">>, date, false}]},
     Host = {object, [{<<"ip">>, string, true}, {<<"asn">>, asn_member_shape(), true}]},
