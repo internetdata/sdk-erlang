@@ -365,11 +365,11 @@ Client = internetdata:new(),
                                                  #{client_name => <<"Your App">>}),
 ```
 
-Each redirect URI must be https on a public host name, or http on a loopback address, which then matches any port. Nothing is kept until a person approves the client, so an app with no client ID saved can simply register again.
+Each redirect URI must be https on a public host name, or http on a loopback address, which then matches any port. Nothing is kept until a person approves the client, so an app with no client ID saved can register again.
 
 ### Absent is not false
 
-The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan carries, such as `city` and `type`. `cap_reached` is false on every answer: a key past its organization's quota, or a paid key's overage cap, is refused with a 429 rather than answered, and the member stays for the clients that read it ([above](#a-spent-quota-is-an-error)). Fields your plan does not include are simply not in the result map, with no exception: not a flag read `false`, not a `type` read empty, not a `company` or `abuse` read as an empty map. Absent means "not in your plan"; a present `false` means "we checked, and no". `raw` is the answer as the API sent it.
+The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan carries, such as `city` and `type`. `cap_reached` is false on every answer: a key past its organization's quota, or a paid key's overage cap, is refused with a 429 rather than answered, and the member stays for the clients that read it ([above](#a-spent-quota-is-an-error)). Fields your plan does not include are not in the result map, with no exception: not a flag read `false`, not a `type` read empty, not a `company` or `abuse` read as an empty map. Absent means "not in your plan"; a present `false` means "we checked, and no". `raw` is the answer as the API sent it.
 
 ```erlang
 maps:get(is_vpn, Result, false).          % when you only want the flag
