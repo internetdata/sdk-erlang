@@ -215,7 +215,7 @@ lookup(Client, Ip) ->
 %% total.
 %%
 %% `user_agent' in `Options' sends the `User-Agent' of the request you are
-%% deciding on. With every field (the Data plan) the answer then
+%% deciding on. On a paid plan that includes it the answer then
 %% carries `user_agent': the agent it names, its kind, and whether this address
 %% bears it out (`verdict' is `verified', `spoofed', `unverifiable' or
 %% `not_bot'). An empty agent is none, and one past 1024 characters is sent
@@ -250,8 +250,9 @@ lookup_asn(Client, Asn) ->
     lookup_asn(Client, Asn, #{}).
 
 %% @doc What InternetData knows about one autonomous system: its registration on
-%% every plan, and on a paid one its ASN Whois record and the prefixes it
-%% announces.
+%% every plan, and on a paid plan that includes them its ASN Whois record, the
+%% prefixes it announces, its rank, Tier 1 flag, upstreams, peers and
+%% downstreams, and the domains it hosts.
 %%
 %% `Asn' is the AS number, sent as given; one the API cannot read is a
 %% `bad_request'. Never cached. `Options' is {@link lookup/3}'s, and so is its
@@ -274,11 +275,11 @@ lookup_domain(Client, Domain) ->
     lookup_domain(Client, Domain, #{}).
 
 %% @doc What InternetData knows about one domain: whether it is registered and
-%% which record types it has on every plan, and on a paid one the records, the
-%% network announcing each address, the other domains on its first IPv4 address,
-%% its organization's IP ranges and the domains they are listed under, whether it is
-%% disposable, what its home page says and links to, and the domains whose home page
-%% redirects or links to it.
+%% which record types it has on every plan, and on a paid plan that includes them
+%% the records, the network announcing each address, the other domains on its first
+%% IPv4 address, its organization's IP ranges and the domains they are listed under,
+%% whether it is disposable, what its home page says and links to, and the domains
+%% whose home page redirects or links to it.
 %%
 %% `Domain' is sent as given, and the API normalizes it; one it cannot read is a
 %% `bad_request'. Never cached. `Options' is {@link lookup/3}'s, and so is its
