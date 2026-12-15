@@ -117,7 +117,7 @@ new() ->
 %% `api_key' is your API key: create a free one in the console at
 %% https://app.internetdata.io. A free key answers the basics on its organization's
 %% quota, and past the quota each lookup is the `quota_exceeded' error until the
-%% quota resets. The Data plan answers every field. A batch needs a key on a paid
+%% quota resets. A paid plan answers more. A batch needs a key on a paid
 %% plan, and the database endpoints a key with the `db.download' scope. The
 %% `oauth_*' functions never send the key. An empty or blank key is read as unset,
 %% and so are `false', which is what `os:getenv/1' answers for a variable that is

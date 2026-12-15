@@ -18,7 +18,7 @@ Requires Erlang/OTP 27 or newer. There are no runtime dependencies: everything t
 
 ## Usage
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`, an AS's registry row, and a domain's registration and record-type flags. Past the quota, each lookup is the `quota_exceeded` error until the quota resets ([below](#a-spent-quota-is-an-error)). The Data plan answers every field, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`, an AS's registry row, and a domain's registration and record-type flags. Past the quota, each lookup is the `quota_exceeded` error until the quota resets ([below](#a-spent-quota-is-an-error)). A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
 
 ```erlang
 Client = internetdata:new(#{api_key => <<"your-api-key">>}),
@@ -31,25 +31,25 @@ maps:get(name, maps:get(asn, Result)).           % the network that announces it
 
 Every call answers `{ok, Term}` or `{error, Error}`. A client holds a cache, which is a process, so build one somewhere long lived and call `internetdata:close(Client)` when you are finished with it.
 
-### The Data plan's fields
+### A paid plan's fields
 
-The Data plan answers every field: `is_vpn`, `is_hosting`, `is_cdn` and the five proxy flags as well, the detail behind each flag (`bot` names whose crawler, monitor or scanner uses the address, and whether its operator vouches for it), the `user_agent` verdict on a user agent you send with the lookup, the city-level location, the company and the whole abuse contact, the AS's type, the whois records and the domains that resolve to the address (`reverse_ip`: a count and the 10 most popular):
+A paid plan answers more: `is_vpn`, `is_hosting`, `is_cdn` and the five proxy flags as well, the detail behind each flag (`bot` names whose crawler, monitor or scanner uses the address, and whether its operator vouches for it), the `user_agent` verdict on a user agent you send with the lookup, the city-level location, the company and the whole abuse contact, the AS's type, the whois records and the domains that resolve to the address (`reverse_ip`: a count and the 10 most popular), each on a plan that includes it:
 
 ```erlang
 {ok, Result} = internetdata:lookup(Client, <<"146.70.116.130">>),
-maps:get(is_vpn, Result).                        % true, on the Data plan
-maps:get(provider, maps:get(vpn, Result)).       % <<"mullvad">>, on the Data plan
-maps:get(city, maps:get(location, Result)).      % <<"Vienna">>, on the Data plan
-maps:get(name, maps:get(company, Result)).       % who the address belongs to, on the Data plan
+maps:get(is_vpn, Result).                        % true, on a paid plan
+maps:get(provider, maps:get(vpn, Result)).       % <<"mullvad">>, on a paid plan
+maps:get(city, maps:get(location, Result)).      % <<"Vienna">>, on a paid plan
+maps:get(name, maps:get(company, Result)).       % who the address belongs to, on a paid plan that includes it
 ```
 
 A detail map that is present but empty (`#{}`, or `[]` for `web`) means the flag above it is false. A populated one always carries every one of its keys.
 
-`is_ispproxy` and `ispproxy` are on the Data plan too: an ISP proxy, a proxy server in a datacenter on address space an internet service provider registers or announces, so you can treat it apart from a datacenter proxy. `ispproxy` names the `provider`, the days it was first and last seen (`first_seen`, `last_seen`) and how sure we are (`confidence`).
+`is_ispproxy` and `ispproxy` are on a paid plan that includes them too: an ISP proxy, a proxy server in a datacenter on address space an internet service provider registers or announces, so you can treat it apart from a datacenter proxy. `ispproxy` names the `provider`, the days it was first and last seen (`first_seen`, `last_seen`) and how sure we are (`confidence`).
 
 ### The user agent of the request you are deciding on
 
-Pass the `User-Agent` of the request you are deciding on, and with every field (the Data plan) the answer carries `user_agent`: the agent it names, what kind of client it says it is, and whether this address bears it out. A crawler claiming to be Googlebot from an address Google does not vouch for comes back `spoofed`:
+Pass the `User-Agent` of the request you are deciding on, and on a paid plan that includes it the answer carries `user_agent`: the agent it names, what kind of client it says it is, and whether this address bears it out. A crawler claiming to be Googlebot from an address Google does not vouch for comes back `spoofed`:
 
 ```erlang
 {ok, Result} = internetdata:lookup(Client, <<"66.249.66.1">>,
@@ -71,7 +71,7 @@ maps:get(name, As).                              % <<"M247 Europe SRL">>
 maps:get(has_mx, Domain).                        % whether it has an MX record
 ```
 
-A free key answers an AS's registry row, and a domain's registration and which record types it has. The Data plan adds the AS's ASN Whois record, the prefixes it announces, its rank, Tier 1 flag, upstreams, peers and downstreams, and the domains it hosts (`reverse_asn`), and the domain's records, the network announcing each of its addresses, the other domains on its first IPv4 address (`reverse_ip`), the domains using it as their nameserver (`reverse_ns`) or mail server (`reverse_mx`), the company IP Company names by it (`company`), its organization's IP ranges and the domains they are listed under (`ip_ranges`), whether it is disposable, what its home page says and links to, and the domains whose home page redirects or links to it. Neither answer is cached, and both calls take `retries` and `timeout_ms` as `lookup/3` does. An AS answer's `whois` is keyed by the registry's own field names, so its keys stay binaries. `reverse_ip` and `reverse_asn` replace `hosted_domains`, and a domain's `reverse_ip` replaces `cohosted_domains`: both keys come back, the same object, until the next major version, so read the new one. `lookup` takes addresses alone, and answers anything else `bad_request` without sending it.
+A free key answers an AS's registry row, and a domain's registration and which record types it has. A paid plan adds the AS's ASN Whois record, the prefixes it announces, its rank, Tier 1 flag, upstreams, peers and downstreams, and the domains it hosts (`reverse_asn`), and the domain's records, the network announcing each of its addresses, the other domains on its first IPv4 address (`reverse_ip`), the domains using it as their nameserver (`reverse_ns`) or mail server (`reverse_mx`), the company IP Company names by it (`company`), its organization's IP ranges and the domains they are listed under (`ip_ranges`), whether it is disposable, what its home page says and links to, and the domains whose home page redirects or links to it, each on a plan that includes it. Neither answer is cached, and both calls take `retries` and `timeout_ms` as `lookup/3` does. An AS answer's `whois` is keyed by the registry's own field names, so its keys stay binaries. `reverse_ip` and `reverse_asn` replace `hosted_domains`, and a domain's `reverse_ip` replaces `cohosted_domains`: both keys come back, the same object, until the next major version, so read the new one. `lookup` takes addresses alone, and answers anything else `bad_request` without sending it.
 
 ### Your own address
 
@@ -88,8 +88,8 @@ Same answer `lookup` would give for that address, and the same count against you
 {ok, Entitlement} = internetdata:my_entitlement(Client),
 Plan = maps:get(plan, Entitlement),
 Usage = maps:get(usage, Entitlement),
-maps:get(key, Plan).           % <<"data_4">>
-maps:get(name, Plan).          % <<"Data">>, the name to show
+maps:get(key, Plan).           % <<"free">>
+maps:get(name, Plan).          % <<"Free">>, the name to show
 maps:get(requests, Usage).     % 580
 maps:get(window_end, Usage).   % when the quota resets
 ```
