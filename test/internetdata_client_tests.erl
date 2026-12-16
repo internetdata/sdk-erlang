@@ -398,13 +398,51 @@ an_isp_proxys_answer_says_so_and_whose_it_is_test() ->
     ?assertEqual(#{}, maps:get(ispproxy, Bogon)),
     internetdata_stub:stop(Stub).
 
+%% A paid answer's `is_place' and `place' say an address sits in a known place. The point is `null' when the
+%% place has none, as the answer serves it, never 0, a number is the number served, a free key's answer
+%% carries neither key, and a bogon's carries both, false and empty.
+an_ip_places_answer_reads_its_point_a_null_one_and_nothing_on_a_free_key_test() ->
+    Paid = fun(Ip, Place) ->
+        (internetdata_stub:answer(Ip))#{<<"is_place">> => true, <<"place">> => Place}
+    end,
+    Point = ip_place(),
+    NoPoint = Point#{<<"latitude">> => null, <<"longitude">> => null},
+    Stub = internetdata_stub:start(#{<<"37.218.227.5">> => #{body => Paid(<<"37.218.227.5">>, Point)},
+                                     <<"103.120.113.104">> => #{body => Paid(<<"103.120.113.104">>, NoPoint)},
+                                     <<"8.8.8.8">> => #{body => (internetdata_stub:answer(<<"8.8.8.8">>))#{
+                                         <<"is_place">> => false, <<"place">> => #{}}},
+                                     <<"1.1.1.1">> => #{body => internetdata_stub:answer(<<"1.1.1.1">>)}}),
+    C = client(Stub),
+    {ok, Numbers} = internetdata:lookup(C, <<"37.218.227.5">>),
+    ?assertMatch(#{is_place := true,
+                   place := #{category := <<"airport">>, name := <<"Heathrow Airport">>,
+                              brand := <<"Heathrow Airport Holdings">>, city := <<"West Drayton">>,
+                              country := <<"GB">>, iata := <<"LHR">>, confidence := <<"medium">>,
+                              latitude := 51.4775, longitude := -0.46139}}, Numbers),
+    ?assertEqual([brand, category, city, confidence, country, iata, latitude, longitude, name],
+                 lists:sort(maps:keys(maps:get(place, Numbers)))),
+    {ok, Null} = internetdata:lookup(C, <<"103.120.113.104">>),
+    #{place := NullPlace} = Null,
+    ?assertEqual({ok, null}, maps:find(latitude, NullPlace)),
+    ?assertEqual({ok, null}, maps:find(longitude, NullPlace)),
+    ?assertMatch(#{is_place := true, place := #{iata := <<"LHR">>}}, Null),
+    {ok, No} = internetdata:lookup(C, <<"8.8.8.8">>),
+    ?assertMatch(#{is_place := false, place := #{}}, No),
+    ?assertEqual(#{}, maps:get(place, No)),
+    {ok, Free} = internetdata:lookup(C, <<"1.1.1.1">>),
+    ?assertEqual([error, error], [maps:find(is_place, Free), maps:find(place, Free)]),
+    {ok, Bogon} = internetdata:lookup(C, <<"10.0.0.1">>),
+    ?assertMatch(#{is_bogon := true, is_place := false, place := #{}}, Bogon),
+    ?assertEqual(#{}, maps:get(place, Bogon)),
+    internetdata_stub:stop(Stub).
+
 %% A member of another type than the spec's at any depth, a numeric string where
 %% a number is due among them, and a member the spec requires that is missing:
 %% each is an answer the call cannot read, never one handed back as served.
 a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
     L = lookup_ok(),
     #{<<"location">> := Loc, <<"asn">> := Asn, <<"company">> := Company, <<"web">> := [Web],
-      <<"pubproxy">> := Pub, <<"dcproxy">> := Dc, <<"ispproxy">> := Isp, <<"whois">> := Whois} = L,
+      <<"pubproxy">> := Pub, <<"dcproxy">> := Dc, <<"ispproxy">> := Isp, <<"place">> := Place, <<"whois">> := Whois} = L,
     A = asn_ok(),
     #{<<"prefixes">> := [Prefix]} = A,
     D = domain_ok(),
@@ -431,6 +469,11 @@ a_lookup_answer_of_the_wrong_shape_is_a_retried_server_error_test_() ->
         {Ip, L#{<<"web">> => [maps:remove(<<"port">>, Web)]}},
         {Ip, L#{<<"pubproxy">> => Pub#{<<"protocols">> => [null]}}},
         {Ip, L#{<<"dcproxy">> => Dc#{<<"hits">> => <<"3">>}}},
+        {Ip, L#{<<"is_place">> => <<"true">>}}, {Ip, L#{<<"place">> => <<"airport">>}},
+        {Ip, L#{<<"place">> => Place#{<<"latitude">> => <<"x">>}}},
+        {Ip, L#{<<"place">> => Place#{<<"longitude">> => <<"x">>}}},
+        {Ip, L#{<<"place">> => Place#{<<"latitude">> => true}}},
+        {Ip, L#{<<"place">> => Place#{<<"category">> => 1}}},
         {Ip, L#{<<"is_ispproxy">> => <<"true">>}}, {Ip, L#{<<"ispproxy">> => <<"medium">>}},
         {Ip, L#{<<"ispproxy">> => Isp#{<<"provider">> => 1}}},
         {Ip, L#{<<"ispproxy">> => Isp#{<<"confidence">> => 1}}},
@@ -1959,6 +2002,13 @@ routes(Addrs) ->
     maps:from_list([{Ip, #{body => internetdata_stub:answer(Ip)}} || Ip <- Addrs]).
 
 %% A paid answer carrying every member, each detail populated.
+%% A place with its point, as the API answers one.
+ip_place() ->
+    #{<<"category">> => <<"airport">>, <<"name">> => <<"Heathrow Airport">>,
+      <<"brand">> => <<"Heathrow Airport Holdings">>, <<"latitude">> => 51.4775, <<"longitude">> => -0.46139,
+      <<"city">> => <<"West Drayton">>, <<"country">> => <<"GB">>, <<"iata">> => <<"LHR">>,
+      <<"confidence">> => <<"medium">>}.
+
 lookup_ok() ->
     Class = #{<<"provider">> => <<"mullvad">>, <<"provider_name">> => <<"Mullvad">>, <<"confidence">> => <<"high">>,
               <<"last_seen">> => <<"2026-11-13">>},
@@ -1975,6 +2025,7 @@ lookup_ok() ->
             <<"first_seen">> => <<"2026-08-12">>, <<"last_seen">> => <<"2026-10-31">>},
     Wire = maps:merge(internetdata_stub:answer(<<"1.1.1.1">>), internetdata_stub:paid_flags()),
     Wire#{<<"is_vpn">> => true, <<"is_resproxy">> => false, <<"is_dcproxy">> => true, <<"is_mobproxy">> => false,
+          <<"is_place">> => true, <<"place">> => ip_place(),
           <<"is_ispproxy">> => true, <<"is_pubproxy">> => true, <<"is_hosting">> => true, <<"is_cdn">> => false, <<"is_web">> => true,
           <<"vpn">> => Class, <<"hosting">> => Class, <<"cdn">> => #{}, <<"resproxy">> => #{},
           <<"dcproxy">> => Proxy, <<"mobproxy">> => #{}, <<"ispproxy">> => Isp,

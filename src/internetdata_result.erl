@@ -26,6 +26,10 @@
 %% inside `asn', and `company' and `abuse', which a free key's answer does not carry, are each a
 %% missing key there, never `false', an empty binary or an empty map.
 %%
+%% <b>A member the spec makes nullable and the answer serves as null is the atom `null'</b>, never 0 or an
+%% empty binary: a place's `latitude' and `longitude' when it has no point, a download's `bytes', an entitlement's
+%% `hard_limit'. A number reads as the number served, and a point of another type is a retried `server_error'.
+%%
 %% <b>Deprecated, and still returned:</b> an address's and an AS's `hosted_domains' and a domain's
 %% `cohosted_domains' are the same objects as `reverse_ip', `reverse_asn' and a domain's `reverse_ip', which
 %% replace them. Both keys come back until the next major version: read the new one.
@@ -54,6 +58,7 @@
     is_hosting => boolean(),
     is_cdn => boolean(),
     is_bot => boolean(),
+    is_place => boolean(),
     is_anycast := boolean(),
     is_carrier => boolean(),
     is_satellite => boolean(),
@@ -73,6 +78,7 @@
     hosting => class(),
     cdn => class(),
     bot => bot(),
+    place => place(),
     carrier => carrier(),
     satellite => satellite(),
     ssh => ssh(),
@@ -109,6 +115,18 @@
     confidence => binary(),
     first_seen => binary(),
     last_seen => binary()
+}.
+%% A place's point is `null' when the place has none, as the API serves it, never 0.
+-type place() :: #{
+    category => binary(),
+    name => binary(),
+    brand => binary(),
+    latitude => number() | null,
+    longitude => number() | null,
+    city => binary(),
+    country => binary(),
+    iata => binary(),
+    confidence => binary()
 }.
 -type user_agent() :: #{
     agent := binary(),
@@ -476,10 +494,10 @@ from_wire(Body) when is_map(Body) ->
 bogon(Ip) ->
     Flags = [<<"is_vpn">>, <<"is_tor">>, <<"is_relay">>, <<"is_resproxy">>, <<"is_dcproxy">>,
              <<"is_mobproxy">>, <<"is_ispproxy">>, <<"is_pubproxy">>, <<"is_hosting">>, <<"is_cdn">>, <<"is_bot">>,
-             <<"is_anycast">>, <<"is_carrier">>, <<"is_satellite">>, <<"is_ssh">>, <<"is_smtp">>, <<"is_web">>,
+             <<"is_place">>, <<"is_anycast">>, <<"is_carrier">>, <<"is_satellite">>, <<"is_ssh">>, <<"is_smtp">>, <<"is_web">>,
              <<"is_dns_resolver">>, <<"is_bittorrent">>],
     Details = [<<"vpn">>, <<"tor">>, <<"relay">>, <<"resproxy">>, <<"dcproxy">>, <<"mobproxy">>,
-               <<"ispproxy">>, <<"pubproxy">>, <<"hosting">>, <<"cdn">>, <<"bot">>, <<"carrier">>, <<"satellite">>,
+               <<"ispproxy">>, <<"pubproxy">>, <<"hosting">>, <<"cdn">>, <<"bot">>, <<"place">>, <<"carrier">>, <<"satellite">>,
                <<"ssh">>, <<"smtp">>, <<"dns_resolver">>, <<"bittorrent">>],
     Location = blank([<<"continent">>, <<"continent_name">>, <<"country">>, <<"country_name">>,
                       <<"timezone">>, <<"currency_code">>, <<"currency_name">>, <<"currency_symbol">>,
@@ -617,6 +635,7 @@ key(lookup, <<"is_pubproxy">>) -> is_pubproxy;
 key(lookup, <<"is_hosting">>) -> is_hosting;
 key(lookup, <<"is_cdn">>) -> is_cdn;
 key(lookup, <<"is_bot">>) -> is_bot;
+key(lookup, <<"is_place">>) -> is_place;
 key(lookup, <<"is_anycast">>) -> is_anycast;
 key(lookup, <<"is_carrier">>) -> is_carrier;
 key(lookup, <<"is_satellite">>) -> is_satellite;
@@ -636,6 +655,7 @@ key(lookup, <<"pubproxy">>) -> pubproxy;
 key(lookup, <<"hosting">>) -> hosting;
 key(lookup, <<"cdn">>) -> cdn;
 key(lookup, <<"bot">>) -> bot;
+key(lookup, <<"place">>) -> place;
 key(lookup, <<"carrier">>) -> carrier;
 key(lookup, <<"satellite">>) -> satellite;
 key(lookup, <<"ssh">>) -> ssh;
@@ -668,6 +688,15 @@ key(bot, <<"verified_by">>) -> verified_by;
 key(bot, <<"confidence">>) -> confidence;
 key(bot, <<"first_seen">>) -> first_seen;
 key(bot, <<"last_seen">>) -> last_seen;
+key(place, <<"category">>) -> category;
+key(place, <<"name">>) -> name;
+key(place, <<"brand">>) -> brand;
+key(place, <<"latitude">>) -> latitude;
+key(place, <<"longitude">>) -> longitude;
+key(place, <<"city">>) -> city;
+key(place, <<"country">>) -> country;
+key(place, <<"iata">>) -> iata;
+key(place, <<"confidence">>) -> confidence;
 key(user_agent, <<"agent">>) -> agent;
 key(user_agent, <<"kind">>) -> kind;
 key(user_agent, <<"verdict">>) -> verdict;
@@ -958,6 +987,7 @@ nested(lookup, <<"pubproxy">>) -> pubproxy;
 nested(lookup, <<"hosting">>) -> class;
 nested(lookup, <<"cdn">>) -> class;
 nested(lookup, <<"bot">>) -> bot;
+nested(lookup, <<"place">>) -> place;
 nested(lookup, <<"carrier">>) -> carrier;
 nested(lookup, <<"satellite">>) -> satellite;
 nested(lookup, <<"ssh">>) -> ssh;

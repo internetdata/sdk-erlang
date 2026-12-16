@@ -47,6 +47,8 @@ A detail map that is present but empty (`#{}`, or `[]` for `web`) means the flag
 
 `is_ispproxy` and `ispproxy` are on a paid plan that includes them too: an ISP proxy, a proxy server in a datacenter on address space an internet service provider registers or announces, so you can treat it apart from a datacenter proxy. `ispproxy` names the `provider`, the days it was first and last seen (`first_seen`, `last_seen`) and how sure we are (`confidence`).
 
+`is_place` and `place` are on a paid plan too, `is_place` on a paid plan and `place` on a paid plan that includes it: whether the address sits in a known place, such as an airport or a datacenter campus, and what the place is: its `category`, `name`, `brand`, `city`, `country`, `iata` and `confidence`, and its point as `latitude` and `longitude`. A place with no point answers the atom `null` for both, as `hard_limit` is `null` for no cap, never 0, so match `null` before you use the number: `case maps:get(latitude, Place) of null -> unknown; Latitude -> Latitude end`.
+
 ### The user agent of the request you are deciding on
 
 Pass the `User-Agent` of the request you are deciding on, and on a paid plan that includes it the answer carries `user_agent`: the agent it names, what kind of client it says it is, and whether this address bears it out. A crawler claiming to be Googlebot from an address Google does not vouch for comes back `spoofed`:
@@ -369,7 +371,7 @@ Each redirect URI must be https on a public host name, or http on a loopback add
 
 ### Absent is not false
 
-The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan carries, such as `city` and `type`. `cap_reached` is false on every answer: a key past its organization's quota, or a paid key's overage cap, is refused with a 429 rather than answered, and the member stays for the clients that read it ([above](#a-spent-quota-is-an-error)). Fields your plan does not include are not in the result map, with no exception: not a flag read `false`, not a `type` read empty, not a `company` or `abuse` read as an empty map. Absent means "not in your plan"; a present `false` means "we checked, and no". `raw` is the answer as the API sent it.
+The basics leave out `is_vpn`, `is_hosting`, `is_cdn`, the proxy flags with the detail behind them, `is_bot`, `is_place`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver`, `is_bittorrent` and the detail behind each, `company` and `abuse`, and inside `location` and `asn` the members only a paid plan carries, such as `city` and `type`. `cap_reached` is false on every answer: a key past its organization's quota, or a paid key's overage cap, is refused with a 429 rather than answered, and the member stays for the clients that read it ([above](#a-spent-quota-is-an-error)). Fields your plan does not include are not in the result map, with no exception: not a flag read `false`, not a `type` read empty, not a `company` or `abuse` read as an empty map. Absent means "not in your plan"; a present `false` means "we checked, and no". `raw` is the answer as the API sent it.
 
 ```erlang
 maps:get(is_vpn, Result, false).          % when you only want the flag

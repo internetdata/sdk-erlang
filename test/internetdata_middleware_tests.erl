@@ -427,6 +427,33 @@ an_is_ispproxy_condition_judges_a_served_flag_and_reports_an_absent_one_test() -
     ?assertMatch({ok, #{blocked := false}}, internetdata_middleware:evaluate(Lenient, view(undefined, #{}))),
     internetdata_stub:stop(Free).
 
+%% `is_place' and `place.category' are a paid plan's: an answer that serves a place, with its point or
+%% with none, is judged by them from a public peer, a served false and an empty place never block, and one
+%% without them, the basics', is a plan gap reported by name, which never matches under `ignore'.
+an_is_place_and_a_place_category_condition_judge_a_served_place_and_report_an_absent_one_test() ->
+    Place = #{<<"category">> => <<"airport">>, <<"name">> => <<"Heathrow Airport">>,
+              <<"iata">> => <<"LHR">>, <<"latitude">> => 51.4775, <<"longitude">> => -0.46139},
+    Served = [Place, Place#{<<"latitude">> => null, <<"longitude">> => null}],
+    [begin
+         Options = #{ip_selector => fixed(?PUBLIC_IP), block_condition => Condition, on_missing_field => error},
+         [begin
+              {Paid, PaidCore} = serving(#{<<"is_place">> => true, <<"place">> => Wire}, Options),
+              ?assertMatch({ok, #{blocked := true, result := #{place := #{iata := <<"LHR">>}}}},
+                           internetdata_middleware:evaluate(PaidCore, view(undefined, #{}))),
+              internetdata_stub:stop(Paid)
+          end || Wire <- Served],
+         {No, NoCore} = serving(#{<<"is_place">> => false, <<"place">> => #{}}, Options),
+         ?assertMatch({ok, #{blocked := false}}, internetdata_middleware:evaluate(NoCore, view(undefined, #{}))),
+         internetdata_stub:stop(No),
+         {Free, FreeCore} = serving(#{}, Options),
+         ?assertMatch({error, {missing_members, [Member], _}},
+                      internetdata_middleware:evaluate(FreeCore, view(undefined, #{}))),
+         {ok, Lenient} = core(Free, Options#{on_missing_field => ignore}),
+         ?assertMatch({ok, #{blocked := false}}, internetdata_middleware:evaluate(Lenient, view(undefined, #{}))),
+         internetdata_stub:stop(Free)
+     end || {Condition, Member} <- [{#{is_place => true}, <<"is_place">>},
+                                    {#{place => #{category => <<"airport">>}}, <<"place">>}]].
+
 %% The AS's `type' is a paid plan's: an answer that carries it is judged by it, and one without it,
 %% the basics', is a plan gap reported by its path, whatever the condition names beside it.
 an_asn_type_condition_judges_a_served_type_and_reports_an_absent_one_test() ->
