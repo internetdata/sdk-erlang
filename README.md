@@ -47,7 +47,7 @@ A detail map that is present but empty (`#{}`, or `[]` for `web`) means the flag
 
 `is_ispproxy` and `ispproxy` are on a paid plan that includes them too: an ISP proxy, a proxy server in a datacenter on address space an internet service provider registers or announces, so you can treat it apart from a datacenter proxy. `ispproxy` names the `provider`, the days it was first and last seen (`first_seen`, `last_seen`) and how sure we are (`confidence`).
 
-`is_place` and `place` are on a paid plan too, `is_place` on a paid plan and `place` on a paid plan that includes it: whether the address sits in a known place, such as an airport or a datacenter campus, and what the place is: its `category`, `name`, `brand`, `city`, `country`, `iata` and `confidence`, and its point as `latitude` and `longitude`. A place with no point answers the atom `null` for both, as `hard_limit` is `null` for no cap, never 0, so match `null` before you use the number: `case maps:get(latitude, Place) of null -> unknown; Latitude -> Latitude end`.
+`is_place` and `place` are on a paid plan too, `is_place` on a paid plan and `place` on a paid plan that includes it: whether the address sits in a known place, such as an airport or a datacenter campus, and what the place is: its `category`, `name`, `brand`, `city`, `country`, `iata` and `confidence`, and its point as `latitude` and `longitude`. A place with no point answers the atom `null` for both, never 0, so match `null` before you use the number: `case maps:get(latitude, Place) of null -> unknown; Latitude -> Latitude end`.
 
 ### The user agent of the request you are deciding on
 
