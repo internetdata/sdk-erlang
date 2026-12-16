@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.6.0 - 2026-12-16
+
+### Features
+
+- Read where an address is: is_place and place (IP Place) ([`a7658ee`](https://github.com/internetdata/sdk-erlang/commit/a7658ee1e71d3d5d9ecf4f4b86751e9e13eaa4d0))
+- Spec 2026.12.16: IP Place's is_place and place ([`3b69550`](https://github.com/internetdata/sdk-erlang/commit/3b6955032285a377ff1626ed2338b172a2a90f97))
+
+### Fixes
+
+- A capped answer's error says the organization's quota is used up ([`e9c2e12`](https://github.com/internetdata/sdk-erlang/commit/e9c2e1222b6cd5d26631e9ba443337ba7856e61c))
+- Middleware: allow_bots sends the User-Agent of 9 more named crawlers ([`f9c9b20`](https://github.com/internetdata/sdk-erlang/commit/f9c9b20511933c92fa36dd5f2a3913fa2545306d))
+
 ## 2.5.0 - 2026-12-11
 
 ### Features
