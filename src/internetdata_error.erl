@@ -63,7 +63,7 @@ from_entry(Status, Message) when is_integer(Status), is_binary(Message) ->
              | internetdata_result:domain_result()) -> error().
 capped(Result) ->
     #{kind => quota_exceeded, retryable => false, status => 200,
-      message => <<"this organization's lookups with every field are used up; this answer has the basics">>,
+      message => <<"this organization's quota is used up; this answer has the basics">>,
       result => Result}.
 
 %% @doc The authorization server refusing an OAuth request: the ordinary error for
