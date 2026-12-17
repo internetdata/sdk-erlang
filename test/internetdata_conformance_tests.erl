@@ -82,8 +82,7 @@ bogon_is_answered_locally_in_the_widest_shape_test() ->
 
     #{<<"answer">> := Answer, <<"flagsFalse">> := Flags, <<"emptyObjects">> := Objects,
       <<"emptyLists">> := Lists} = Bogon = corpus(<<"bogonResponse">>),
-    Wire = maps:merge(maps:merge(maps:from_keys(Flags, false), maps:from_keys(Objects, #{})),
-                      Answer#{<<"ip">> => <<"10.0.0.1">>}),
+    Wire = Answer#{<<"ip">> => <<"10.0.0.1">>},
     ?assertEqual(Wire, maps:get(raw, Result)),
     ?assertEqual(true, maps:get(is_bogon, Result)),
     ?assertEqual(<<"10.0.0.1">>, maps:get(ip, Result)),
