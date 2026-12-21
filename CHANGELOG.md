@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.6.1 - 2026-12-21
+
+### Fixes
+
+- Middleware: refuse a bound whose limit is no number ([`aec9545`](https://github.com/internetdata/sdk-erlang/commit/aec9545f9189128ddf4416c4c8b1dc7ef083a4c3))
+- Middleware: allow_bots sends the User-Agent of 6 more named crawlers ([`e856704`](https://github.com/internetdata/sdk-erlang/commit/e856704601fa42230b76524cab74ccb13568cf73))
+- Middleware: allow_bots sends the User-Agent of 6 more named crawlers ([`a7ad453`](https://github.com/internetdata/sdk-erlang/commit/a7ad4533d10c9dbee53717c15eb62c2505cf2d3f))
+- Re-pin the spec to 2026.12.19: other_origins items are int64 ([`68542d4`](https://github.com/internetdata/sdk-erlang/commit/68542d405f49a78cb912d7d8cbdfb5a6c0594303))
+- Middleware: allow_bots sends the User-Agent of 7 more named crawlers ([`abb766f`](https://github.com/internetdata/sdk-erlang/commit/abb766f3aba05c5b59072fff72af1f1a82c49d24))
+- Middleware: allow_bots sends the User-Agent of 2 more named crawlers ([`3473e8e`](https://github.com/internetdata/sdk-erlang/commit/3473e8efbdbea4eb935f57a6508756aaf1778324))
+- Middleware: allow_bots sends the User-Agent of 4 more named crawlers ([`559a2f7`](https://github.com/internetdata/sdk-erlang/commit/559a2f700c9f9f94e44ce86dd7a25a51322df88e))
+
 ## 2.6.0 - 2026-12-16
 
 ### Features
