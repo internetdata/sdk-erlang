@@ -66,18 +66,31 @@
 %% ipfamily, its own timeouts) does not silently reconfigure this client, and
 %% this client cannot reconfigure theirs. httpc options are per profile.
 -define(PROFILE, internetdata_httpc).
+%% How many idle connections to one host are kept for the next request. Past it a
+%% request opens a connection of its own and closes it, so none ever waits.
+-define(IDLE_CONNECTIONS, 64).
 -define(BACKOFF_BASE_MS, 200).
 -define(BACKOFF_CAP_MS, 5000).
 -define(MAX_RETRY_AFTER_MS, 2147483647).
 
 %% @doc Start what the default transport needs.
+%%
+%% httpc queues up to five requests behind the one a kept connection is still
+%% answering, and keeps two connections a host. A lookup then waited for other
+%% callers' answers with its own `timeout_ms' running: eight at once on a client that
+%% had already made a request ran three at a time, and a download's transfer held the
+%% next one's until it ended. A length of 0 reuses a connection only once it is idle.
+%% Set when the profile starts and never again, so an application's own options for it
+%% (a proxy) stay as set.
 -spec ensure_ready() -> ok.
 ensure_ready() ->
     {ok, _} = application:ensure_all_started(inets),
     {ok, _} = application:ensure_all_started(ssl),
     case inets:start(httpc, [{profile, ?PROFILE}]) of
-        {ok, _} -> ok;
-        {error, {already_started, _}} -> ok
+        {ok, _} ->
+            ok = httpc:set_options([{max_keep_alive_length, 0}, {max_sessions, ?IDLE_CONNECTIONS}], ?PROFILE);
+        {error, {already_started, _}} ->
+            ok
     end.
 
 %% @doc The default transport, closing over nothing.
