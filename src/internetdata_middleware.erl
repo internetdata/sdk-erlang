@@ -312,9 +312,10 @@ claim_agent(Agents, Ip, Agent) ->
             none;
         true ->
             %% Held as a digest, so what an address costs the cache does not
-            %% grow with the agents it sends.
-            case internetdata_cache:claim(Agents, Ip, crypto:hash(sha256, Agent),
-                                          ?MAX_AGENTS_PER_ADDRESS) of
+            %% grow with the agents it sends, and under the address's canonical
+            %% text, so a header's spellings of it share one bound.
+            case internetdata_cache:claim(Agents, internetdata_bogon:canonical(Ip),
+                                          crypto:hash(sha256, Agent), ?MAX_AGENTS_PER_ADDRESS) of
                 sent -> {agent, Agent};
                 past -> past
             end

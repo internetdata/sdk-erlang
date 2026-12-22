@@ -214,6 +214,10 @@ lookup(Client, Ip) ->
 %% alone. `timeout_ms' bounds each attempt, so a retried call can take longer in
 %% total.
 %%
+%% An IPv6 address is cached and sent in its canonical text (RFC 5952), so its
+%% spellings (`2A00:1450:0:0:0:0:0:1', `2a00:1450::1') are one entry and one
+%% request; an IPv4-mapped address is the IPv4 address it carries.
+%%
 %% `user_agent' in `Options' sends the `User-Agent' of the request you are
 %% deciding on. On a paid plan that includes it the answer then
 %% carries `user_agent': the agent it names, its kind, and whether this address
@@ -235,8 +239,8 @@ lookup(Client, Ip) ->
     {ok, internetdata_result:result()} | {error, internetdata_error:error()}.
 lookup(Client, Ip, Options) ->
     checked(Options, fun() ->
-        %% Judged, cached and sent as the IPv4 address it carries, if it is mapped.
-        Addr = internetdata_bogon:unmapped(address(Ip)),
+        %% Judged, cached and sent as the address it carries.
+        Addr = carried(address(Ip)),
         case {is_address(Addr), internetdata_bogon:is_bogon(Addr)} of
             {false, _} -> not_an_address(Addr);
             {true, true} -> {ok, internetdata_result:bogon(Addr)};
@@ -387,7 +391,8 @@ lookup_batch(Client, Ips) ->
 %% to send with it, as {@link lookup/3}'s `user_agent' per address. A chunk
 %% sends them only when one of its addresses has one, keyed by the address as
 %% sent, so an IPv4-mapped address's agent is keyed by the IPv4 address it
-%% carries. An address with none, or an empty one, is sent with none.
+%% carries, and any other IPv6 address's by its canonical text. An address with
+%% none, or an empty one, is sent with none.
 %%
 %% An address whose answer has `cap_reached' true (none does today), fresh or from the cache, is
 %% `{error, #{kind := quota_exceeded, result := Result}}' as {@link lookup/3}
@@ -396,9 +401,9 @@ lookup_batch(Client, Ips) ->
     #{binary() => {ok, internetdata_result:result()} | {error, internetdata_error:error()}}.
 lookup_batch(Client, Ips, Options) ->
     Asked = lists:uniq([address(Ip) || Ip <- Ips]),
-    %% An IPv4-mapped address is sent as the address it carries, once however
-    %% many of its spellings were asked, and answered under each one asked.
-    Unique = lists:uniq([internetdata_bogon:unmapped(Ip) || Ip <- Asked]),
+    %% An address is sent as the address it carries, once however many of its
+    %% spellings were asked, and answered under each one asked.
+    Unique = lists:uniq([carried(Ip) || Ip <- Asked]),
     case {maps:get(concurrency, Options, maps:get(concurrency, Client)), check_options(Options)} of
         %% A timeout no attempt can meet, or retries that are no count, fail every
         %% address the same way, before any request.
@@ -406,8 +411,7 @@ lookup_batch(Client, Ips, Options) ->
             maps:from_list([{Ip, {error, Error}} || Ip <- Asked]);
         {Concurrency, ok} when is_integer(Concurrency), Concurrency >= 1 ->
             Answers = batch(Client, Unique, agents(Options), Options, Concurrency),
-            maps:from_list([{Ip, capped(maps:get(internetdata_bogon:unmapped(Ip), Answers))}
-                            || Ip <- Asked]);
+            maps:from_list([{Ip, capped(maps:get(carried(Ip), Answers))} || Ip <- Asked]);
         %% A dispatcher that may run nothing waits for ever, so this is the
         %% caller's mistake to hear about at once.
         {Refused, ok} ->
@@ -1410,15 +1414,27 @@ agent_query(undefined) -> [];
 agent_query(Agent) -> [{<<"user_agent">>, Agent}].
 
 %% Each address's agent, keyed by the address as sent: an IPv4-mapped address's
-%% by the IPv4 address it carries. The address as sent wins over another
-%% spelling of it, so its own entry is the one kept.
+%% by the IPv4 address it carries, any other IPv6 address's by its canonical text.
+%% The address as sent wins over another spelling of it, so its own entry is the
+%% one kept.
 agents(Options) ->
     Given = [{address(Ip), Agent} || {Ip, Value} <- maps:to_list(maps:get(user_agents, Options, #{})),
                                      {ok, Agent} <- [agent_text(Value)], Agent =/= undefined],
-    Respelled = [{internetdata_bogon:unmapped(Ip), Agent} || {Ip, Agent} <- Given,
-                                                             internetdata_bogon:unmapped(Ip) =/= Ip],
+    Respelled = [{carried(Ip), Agent} || {Ip, Agent} <- Given, carried(Ip) =/= Ip],
     maps:merge(maps:from_list(Respelled), maps:from_list([{Ip, Agent} || {Ip, Agent} <- Given,
-                                                          internetdata_bogon:unmapped(Ip) =:= Ip])).
+                                                          carried(Ip) =:= Ip])).
+
+%% The address a call judges, caches and sends for the one it was handed: the
+%% IPv4 address a mapped one carries, and an IPv6 address in its canonical text,
+%% which the API answers it in whatever the spelling. A bogon is answered locally
+%% and stays as passed, bar the unmapping, so its answer's `ip' is what it always
+%% was.
+carried(Ip) ->
+    Unmapped = internetdata_bogon:unmapped(Ip),
+    case internetdata_bogon:is_bogon(Unmapped) of
+        true -> Unmapped;
+        false -> internetdata_bogon:canonical(Unmapped)
+    end.
 
 refused(Message) ->
     {error, #{kind => bad_request, retryable => false, message => iolist_to_binary(Message)}}.
