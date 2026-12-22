@@ -2,6 +2,24 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.7.0 - 2026-12-22
+
+### Features
+
+- Lookup: every spelling of an IPv6 address is one address ([`a8cc55b`](https://github.com/internetdata/sdk-erlang/commit/a8cc55b4a5e52063140d9a95d01810e712c1e099))
+
+### Fixes
+
+- A request never waits for another caller's answer ([`f477e04`](https://github.com/internetdata/sdk-erlang/commit/f477e04f4981d951c4f20694ea557d6eaf371d2e))
+- Batch: bytes that are not UTF-8 fail no other address ([`ff00128`](https://github.com/internetdata/sdk-erlang/commit/ff00128f9ac55e784d61b2eca67ca82701ed2f61))
+- Middleware: refuse or warn at build of an option no request could use ([`553f967`](https://github.com/internetdata/sdk-erlang/commit/553f9672e1e51dbccd1abe57d47d0a6951bf4ee2))
+- Middleware: a header that is not UTF-8 no longer fails the request ([`2c1b5a9`](https://github.com/internetdata/sdk-erlang/commit/2c1b5a9b6047e307668630325e42077e7731c7da))
+- Middleware: a null api_key warns that no key is set ([`87046e0`](https://github.com/internetdata/sdk-erlang/commit/87046e02306be2729098a673db98eee7a136a073))
+- An answer whose AS lacks its country or RPKI status is refused ([`05074c2`](https://github.com/internetdata/sdk-erlang/commit/05074c266e985804ce72b04e692422ff5994da23))
+- Device poll: a fractional expires_in waits whole milliseconds ([`76cdfb2`](https://github.com/internetdata/sdk-erlang/commit/76cdfb27d55e8e064550b47e28d2ff6d2da7ce0a))
+- Middleware: allow_bots sends the User-Agent of Klaviyo's crawler ([`f29b970`](https://github.com/internetdata/sdk-erlang/commit/f29b970e14bf31bf8c3da8bf7988f0b0c174b8e9))
+- Spec 2026.12.22: the 429 for a day's keyless lookups, and how sure a confidence is ([`fcd2b54`](https://github.com/internetdata/sdk-erlang/commit/fcd2b54e0d6f5ccacc665a624fe2d6171a0b9240))
+
 ## 2.6.1 - 2026-12-21
 
 ### Fixes
