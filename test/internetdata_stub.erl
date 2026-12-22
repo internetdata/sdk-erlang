@@ -46,7 +46,8 @@ answer(Ip) ->
                                <<"currency_symbol">>, <<"flag_emoji">>, <<"flag_unicode">>], <<>>),
     Flags = maps:from_keys([<<"is_bogon">>, <<"is_tor">>, <<"is_relay">>, <<"is_anycast">>], false),
     Flags#{<<"ip">> => Ip, <<"tor">> => #{}, <<"relay">> => #{}, <<"location">> => Location,
-           <<"asn">> => #{<<"asn">> => 0, <<"name">> => <<>>, <<"domain">> => <<>>, <<"prefix">> => <<>>},
+           <<"asn">> => #{<<"asn">> => 0, <<"name">> => <<>>, <<"domain">> => <<>>, <<"prefix">> => <<>>,
+                          <<"country">> => <<>>, <<"rpki_status">> => <<>>},
            <<"hostname">> => <<>>}.
 
 %% @doc The eight flags a paid plan or a free key's full answers carry and the basics do not.

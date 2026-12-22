@@ -1312,7 +1312,7 @@ domain_shape() ->
 asn_member_shape() ->
     {object, [{<<"asn">>, integer, true}, {<<"name">>, string, true}, {<<"domain">>, string, true},
               {<<"type">>, string, plan}, {<<"prefix">>, string, true},
-              {<<"country">>, string, false}, {<<"rpki_status">>, string, false}]}.
+              {<<"country">>, string, true}, {<<"rpki_status">>, string, true}]}.
 
 entitlement_shape() ->
     Apikey = {object, [{<<"id">>, string, true}, {<<"expires">>, date_time, false},

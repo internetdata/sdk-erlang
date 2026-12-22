@@ -1758,11 +1758,28 @@ assert_asn_type_unanswered(Result) ->
 the_asn_type_is_read_when_the_plan_answers_it_test() ->
     Answered = (internetdata_stub:answer(<<"1.1.1.1">>))#{<<"asn">> => #{
         <<"asn">> => 9009, <<"name">> => <<"M247">>, <<"domain">> => <<"m247global.com">>,
-        <<"type">> => <<"hosting">>, <<"prefix">> => <<"146.70.116.0/24">>}},
+        <<"type">> => <<"hosting">>, <<"prefix">> => <<"146.70.116.0/24">>,
+        <<"country">> => <<"AT">>, <<"rpki_status">> => <<"valid">>}},
     Stub = internetdata_stub:start(#{<<"/1.1.1.1">> => #{body => Answered}}),
     {ok, Result} = internetdata:lookup(client(Stub), <<"1.1.1.1">>),
     ?assertEqual({ok, <<"hosting">>}, maps:find(type, maps:get(asn, Result))),
     internetdata_stub:stop(Stub).
+
+%% Every answer names the AS's country and RPKI status, empty where neither is known, so one
+%% without them is no answer.
+an_as_without_its_country_or_rpki_status_is_no_answer_test_() ->
+    [{lists:flatten(io_lib:format("~s ~p", [Member, Served])), fun() ->
+        Wire = internetdata_stub:answer(<<"1.1.1.1">>),
+        As = maps:get(<<"asn">>, Wire),
+        Broken = case Served of
+            absent -> maps:remove(Member, As);
+            _ -> As#{Member => Served}
+        end,
+        Stub = internetdata_stub:start(#{<<"/1.1.1.1">> => #{body => Wire#{<<"asn">> => Broken}}}),
+        ?assertMatch({error, #{kind := server_error, status := 200}},
+                     internetdata:lookup(client(Stub), <<"1.1.1.1">>, #{retries => 0})),
+        internetdata_stub:stop(Stub)
+     end} || Member <- [<<"country">>, <<"rpki_status">>], Served <- [absent, null]].
 
 an_asn_type_of_the_wrong_type_fails_that_batch_entry_alone_test() ->
     Entry = fun(Ip, Type) ->
