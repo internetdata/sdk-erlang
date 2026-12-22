@@ -52,10 +52,12 @@
     client => internetdata:client(),
     api_key => binary() | string() | false | nil,
     base_url => binary() | string(),
-    %% How long a lookup may hold the request. Ignored when `client' is set.
-    timeout_ms => pos_integer(),
-    %% Retry attempts for a transient failure. Ignored when `client' is set.
-    retries => non_neg_integer(),
+    %% How long a lookup may hold the request, 2500 ms when left out or unset
+    %% (`undefined', `null' or `nil'). Ignored when `client' is set.
+    timeout_ms => pos_integer() | infinity | undefined | null | nil,
+    %% Retry attempts for a transient failure, 0 when left out or unset. Ignored
+    %% when `client' is set.
+    retries => non_neg_integer() | undefined | null | nil,
     %% How the client address is decided. Defaults to the framework's own accessor.
     ip_selector => internetdata_selectors:selector(),
     %% What to block on. Leave it out to only enrich the request.
@@ -116,7 +118,10 @@
 %% `block_conditon' or `allow_bot' would leave a VPN visitor unblocked or a crawler
 %% blocked without a word. Each is warned of once, through `on_warn' as every
 %% other warning is, naming the key and the nearest option; the core still builds,
-%% so an application carrying a stray key keeps starting.
+%% so an application carrying a stray key keeps starting. A bound operator spelled
+%% another way (`gtee', `GTE'), or a key that is none of them beside one (`eq' beside
+%% `gte'), is warned of the same way, naming the nearest operator: the object is no
+%% bound then, and blocks nothing.
 -spec new(options()) -> {ok, core()} | {error, term()}.
 new(Options) ->
     new(Options, []).
@@ -132,13 +137,19 @@ new(Options, Known) ->
     end.
 
 %% Each of these used to build: an unknown `on_missing_field' warned, a
-%% `fail_closed' that is no boolean failed open, and a condition that is no map
-%% raised on every request.
+%% `fail_closed' that is no boolean failed open, and a condition that is no map, or
+%% a selector or sink that is no fun, raised in the requests that reached it.
 bad_option(Options) ->
     Checks = [{on_missing_field, warn, fun(V) -> lists:member(V, [warn, error, ignore]) end,
                <<"on_missing_field must be warn, error or ignore">>},
               {fail_closed, false, fun is_boolean/1, <<"fail_closed must be true or false">>},
               {allow_bots, false, fun is_boolean/1, <<"allow_bots must be true or false">>},
+              {ip_selector, fun(_View) -> undefined end, fun(Selector) -> is_function(Selector, 1) end,
+               <<"ip_selector must be a fun of one argument, the request's view">>},
+              {on_warn, fun(_Message) -> ok end, fun(OnWarn) -> is_function(OnWarn, 1) end,
+               <<"on_warn must be a fun of one argument, the warning">>},
+              {on_error, fun(_Message) -> ok end, fun(OnError) -> is_function(OnError, 1) end,
+               <<"on_error must be a fun of one argument, the error">>},
               {block_condition, undefined, fun condition_shaped/1,
                <<"block_condition must be a map of members, or a list of them">>},
               {block_condition, undefined, fun numeric_limits/1,
@@ -176,28 +187,34 @@ build(Options, Known) ->
                         "a member set to false or null is ignored, so state the positive "
                         "signals you act on">>}};
         ok ->
-            {Client, Owns} = client(Options),
-            AllowBots = maps:get(allow_bots, Options, false),
-            OnWarn = maps:get(on_warn, Options, fun(M) -> logger:warning(M) end),
-            unset_key(Options, OnWarn),
-            unknown_options(Options, ?OPTIONS ++ Known, OnWarn),
-            {ok, #{
-                client => Client,
-                owns_client => Owns,
-                selector => maps:get(
-                    ip_selector, Options, internetdata_selectors:framework_ip()
-                ),
-                condition => Condition,
-                fail_closed => maps:get(fail_closed, Options, false),
-                allow_bots => AllowBots,
-                agents => agents(AllowBots),
-                on_missing_field => maps:get(on_missing_field, Options, warn),
-                on_warn => OnWarn,
-                warned => make_ref(),
-                on_error => maps:get(on_error, Options, fun(M) -> logger:error(M) end),
-                capped_log => never_logged()
-            }}
+            case client(Options) of
+                {error, _} = Error -> Error;
+                {ok, Client, Owns} -> core(Options, Known, Condition, Client, Owns)
+            end
     end.
+
+core(Options, Known, Condition, Client, Owns) ->
+    AllowBots = maps:get(allow_bots, Options, false),
+    OnWarn = maps:get(on_warn, Options, fun(M) -> logger:warning(M) end),
+    unset_key(Options, Client, OnWarn),
+    unknown_options(Options, ?OPTIONS ++ Known, OnWarn),
+    unknown_operators(Condition, OnWarn),
+    {ok, #{
+        client => Client,
+        owns_client => Owns,
+        selector => maps:get(
+            ip_selector, Options, internetdata_selectors:framework_ip()
+        ),
+        condition => Condition,
+        fail_closed => maps:get(fail_closed, Options, false),
+        allow_bots => AllowBots,
+        agents => agents(AllowBots),
+        on_missing_field => maps:get(on_missing_field, Options, warn),
+        on_warn => OnWarn,
+        warned => make_ref(),
+        on_error => maps:get(on_error, Options, fun(M) -> logger:error(M) end),
+        capped_log => never_logged()
+    }}.
 
 %% Set a minute back, so the first spent quota is logged.
 never_logged() ->
@@ -489,18 +506,24 @@ warn(Core, Message) ->
 
 %% `false' is what `os:getenv/1' answers for a variable that is not set, so a core
 %% built from one has no key: said once, here, because every lookup then goes out
-%% without one.
-unset_key(#{client := _}, _OnWarn) ->
+%% without one. An empty or blank key is the same variable read from a file or a
+%% shell's `${VAR}', and the client judges what is blank (it trims the key as it
+%% takes it), so the core warns where the client it built holds none.
+unset_key(#{client := _}, _Client, _OnWarn) ->
     ok;
-unset_key(#{api_key := false}, OnWarn) ->
+unset_key(#{api_key := false}, _Client, OnWarn) ->
     _ = OnWarn(<<"api_key is false, which os:getenv/1 answers for an unset variable, so no API key "
                  "is set: create a free one at https://app.internetdata.io">>),
     ok;
-unset_key(#{api_key := nil}, OnWarn) ->
+unset_key(#{api_key := nil}, _Client, OnWarn) ->
     _ = OnWarn(<<"api_key is nil, which Elixir's System.get_env/1 answers for an unset variable, so "
                  "no API key is set: create a free one at https://app.internetdata.io">>),
     ok;
-unset_key(_Options, _OnWarn) ->
+unset_key(#{api_key := Key}, #{api_key := undefined}, OnWarn) when Key =/= undefined ->
+    _ = OnWarn(<<"api_key is empty or blank, which is what an unset variable interpolates to, so "
+                 "no API key is set: create a free one at https://app.internetdata.io">>),
+    ok;
+unset_key(_Options, _Client, _OnWarn) ->
     ok.
 
 %% One warning per key that names no option, in key order: it did nothing, and a
@@ -518,18 +541,65 @@ unknown_options(Options, Names, OnWarn) ->
 
 unknown_option(Key, Names) ->
     unicode:characters_to_binary(
-        io_lib:format("unknown option ~tp, which does nothing. ~ts", [Key, hint(Key, Names)])
+        io_lib:format("unknown option ~tp, which does nothing. ~ts", [Key, hint(Key, Names, "options")])
     ).
 
-hint(Key, Names) ->
+hint(Key, Names, Noun) ->
     case nearest(Key, Names) of
         {atom, Name} ->
             io_lib:format("Option names are atoms: write ~ts.", [Name]);
         {near, Name} ->
             io_lib:format("Did you mean ~ts?", [Name]);
         none ->
-            io_lib:format("The options are ~ts.", [lists:join(", ", [atom_to_list(N) || N <- Names])])
+            io_lib:format("The ~ts are ~ts.", [Noun, lists:join(", ", [atom_to_list(N) || N <- Names])])
     end.
+
+%% A bound is an object whose keys are all operators. One with a key that is none,
+%% beside an operator or a key spelled like one (`gtee', `GTE', `eq' beside `gte'),
+%% reads as a nested condition on a number's members: it never matches, and blocks
+%% nothing. Warned of at build, one line for each such key, in key order, naming the
+%% nearest operator where there is one. An object with neither is a nested condition
+%% on members, and says nothing.
+unknown_operators(undefined, _OnWarn) ->
+    ok;
+unknown_operators(Condition, OnWarn) ->
+    Operators = internetdata_condition:operators(),
+    lists:foreach(fun({Path, Object}) -> stray_operators(Path, Object, Operators, OnWarn) end,
+                  internetdata_condition:objects(Condition)).
+
+stray_operators(Path, Object, Operators, OnWarn) ->
+    Keys = lists:sort(maps:keys(Object)),
+    case lists:any(fun(Key) -> operator_like(Key, Operators) end, Keys) of
+        true ->
+            lists:foreach(fun(Key) -> OnWarn(unknown_operator(Path, Key, Operators)) end,
+                          [Key || Key <- Keys, not operator(Key, Operators)]);
+        false ->
+            ok
+    end.
+
+%% Spelled as an operator, as an atom, a binary or a string, which each reads as one.
+operator(Key, Operators) ->
+    lists:member(text(Key), [atom_to_list(Operator) || Operator <- Operators]).
+
+%% An operator, or one spelled so near it that a typo is the likelier reading.
+operator_like(Key, Operators) ->
+    operator(Key, Operators) orelse
+        case nearest(Key, Operators) of
+            {near, _} -> true;
+            _ -> false
+        end.
+
+unknown_operator(Path, Key, Operators) ->
+    Spelled = case text(Key) of
+        undefined -> io_lib:format("~tp", [Key]);
+        Text -> Text
+    end,
+    unicode:characters_to_binary(
+        io_lib:format("block_condition's ~ts.~ts is no bound operator, so the object holding it is "
+                      "read as a nested condition, never as a bound, and its terms never match "
+                      "a number. ~ts",
+                      [Path, Spelled, hint(Key, Operators, "bound operators")])
+    ).
 
 %% The option `Key' is nearest, or none: the same text written as a binary or a
 %% string, which names no option though its spelling is right, or the likeliest
@@ -571,12 +641,34 @@ text(Key) when is_list(Key) ->
 text(_Key) ->
     undefined.
 
+%% The client the core uses: the one passed in, or one built here on the middleware's
+%% own defaults. A `timeout_ms' or `retries' that is `undefined', `null' or `nil' is
+%% left unset, as a config file or a missing key leaves it, so it reads as the default
+%% and never as the client's own (30 s, two retries). A value that is no timeout or no
+%% count is refused as every other option no request could use is, the client being the
+%% judge of what one is.
 client(#{client := Client}) ->
-    {Client, false};
+    {ok, Client, false};
 client(Options) ->
     Base = #{
-        timeout_ms => maps:get(timeout_ms, Options, ?DEFAULT_TIMEOUT_MS),
-        retries => maps:get(retries, Options, ?DEFAULT_RETRIES)
+        timeout_ms => set(timeout_ms, Options, ?DEFAULT_TIMEOUT_MS),
+        retries => set(retries, Options, ?DEFAULT_RETRIES)
     },
     Carried = maps:with([api_key, base_url], Options),
-    {internetdata:new(maps:merge(Base, Carried)), true}.
+    try internetdata:new(maps:merge(Base, Carried)) of
+        Client ->
+            {ok, Client, true}
+    catch
+        error:{badarg, {timeout_ms, Value}} ->
+            {error, {bad_option, timeout_ms, Value,
+                     <<"timeout_ms must be infinity or an integer of milliseconds from 1 to 4294967295">>}};
+        error:{badarg, {retries, Value}} ->
+            {error, {bad_option, retries, Value, <<"retries must be an integer of 0 or more">>}}
+    end.
+
+%% An option's value, or its default when it is left out or unset.
+set(Name, Options, Default) ->
+    case maps:get(Name, Options, undefined) of
+        Unset when Unset =:= undefined; Unset =:= null; Unset =:= nil -> Default;
+        Value -> Value
+    end.
