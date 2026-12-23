@@ -2,6 +2,20 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.7.1 - 2026-12-23
+
+### Fixes
+
+- Middleware: allow_bots sends the User-Agent of 14 more named crawlers ([`7b5cfed`](https://github.com/internetdata/sdk-erlang/commit/7b5cfed91dd5ddd9e905f6330c8ad7390bfad9c5))
+- Spec 2026.12.22.2: a spent quota, and is_tor as any Tor node ([`00ca7bf`](https://github.com/internetdata/sdk-erlang/commit/00ca7bfa0ae68d8fdcbd7a4d09dd5a50508ecb07))
+- Bogons: judge a zoned IPv6 address without its zone ([`e44f2b6`](https://github.com/internetdata/sdk-erlang/commit/e44f2b6b741badc6418ba69e356aaf28bd43f201))
+- Middleware: warn of a non-public client address once, whatever the address ([`6b0d4d0`](https://github.com/internetdata/sdk-erlang/commit/6b0d4d082e033f5b87863a8faa258780de244771))
+- Middleware: name a non-public client address without its zone ([`70ad0ac`](https://github.com/internetdata/sdk-erlang/commit/70ad0acabcea39a5aa714bfd403ddb9067201f61))
+- Middleware: allow_bots remembers public addresses alone, each under its own text ([`6040bc9`](https://github.com/internetdata/sdk-erlang/commit/6040bc96ef1bfe5e8443e0b732a6761257f14996))
+- An httpc profile your application started is tuned too ([`d41f6a3`](https://github.com/internetdata/sdk-erlang/commit/d41f6a3bb37691163cbef9834fd0c9e12e5f9084))
+- Middleware: an unset client with no api_key beside it warns ([`c561910`](https://github.com/internetdata/sdk-erlang/commit/c561910f359dcef4961aa0e40a3074b23482e3cf))
+- Keep within the connection cap of an httpc profile your application started ([`8646f6a`](https://github.com/internetdata/sdk-erlang/commit/8646f6ad15b7f4623ab9c469450b7d33df89c797))
+
 ## 2.7.0 - 2026-12-22
 
 ### Features
