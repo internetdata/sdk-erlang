@@ -2,7 +2,7 @@
 %% either case. The cache, the board of requests in the air, the request itself
 %% and the `allow_bots' bound of four agents an address all read the one text the
 %% API answers it in, so a spelling is no new entry, no new request and no new
-%% four agents.
+%% four agents. The groups are the corpus's `ipv6Spellings'.
 -module(internetdata_ipv6_spellings_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -148,15 +148,9 @@ a_zone_on_no_ipv6_address_is_no_address_test() ->
 
 %%% ------------------------------------------------------------------ helpers
 
-%% vpndetection's corpus section of this name, inline: internetdata's corpus has none.
 spellings() ->
-    [#{<<"carries">> => <<"2606:4700:4700::1111">>,
-       <<"ips">> => [<<"2606:4700:4700::1111">>, <<"2606:4700:4700:0:0:0:0:1111">>,
-                     <<"2606:4700:4700:0000:0000:0000:0000:1111">>, <<"2606:4700:4700:0:0::1111">>]},
-     #{<<"carries">> => <<"2a00:1450::1">>,
-       <<"ips">> => [<<"2A00:1450::1">>, <<"2a00:1450:0:0:0:0:0:1">>, <<"2a00:1450::0001">>]},
-     #{<<"carries">> => <<"2001:4860:4801:10::1">>,
-       <<"ips">> => [<<"2001:4860:4801:0010:0000:0000:0000:0001">>, <<"2001:4860:4801:10::1">>]}].
+    {ok, Raw} = file:read_file("testdata/testdata.json"),
+    maps:get(<<"ipv6Spellings">>, json:decode(Raw)).
 
 %% An origin answering every spelling of the group, so that what counts is how
 %% many requests arrive and for which text, never whether one was answered.
