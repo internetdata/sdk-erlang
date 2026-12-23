@@ -462,10 +462,11 @@ maybe_warn_bogon(Core, Ip) ->
         false ->
             ok;
         true ->
-            %% Once per core whatever the address, which a visitor can write.
+            %% Once per core whatever the address, which a visitor can write, and named
+            %% without its zone, which may be any text: it would go to the log.
             warn(Core, not_public, <<
                 "resolved the client address as ",
-                Ip/binary,
+                (internetdata_bogon:unzoned(Ip))/binary,
                 ", which is not a public address. If this application runs behind a proxy or "
                 "load balancer, pass an ip_selector that reads the address your edge forwards: "
                 "the socket peer is the proxy's own."

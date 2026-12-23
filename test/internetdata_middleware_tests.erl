@@ -395,6 +395,21 @@ twenty_thousand_private_addresses_cost_one_warning_and_one_entry_test_() ->
         internetdata_stub:stop(Stub)
     end}.
 
+%% A zone is any text at all, so a header a visitor writes could otherwise put its
+%% own words in the log. The answer keeps the address as it was selected.
+corpus_the_private_address_warning_leaves_out_a_zone_test() ->
+    #{<<"zoned">> := #{<<"ip">> := Zoned, <<"names">> := Named}} = corpus(<<"bogonWarning">>),
+    Warnings = collector(),
+    {Stub, Core} = serving(#{}, #{ip_selector => internetdata_selectors:header(<<"x-real-ip">>),
+                                  on_warn => sink(Warnings)}),
+    ?assertMatch(#{ip := Zoned, result := #{is_bogon := true}}, from_header(Core, Zoned)),
+    [Warning] = seen(Warnings),
+    ?assertNotEqual(nomatch, binary:match(Warning, <<"as ", Named/binary, ", which is not a public address">>)),
+    ?assertEqual(nomatch, binary:match(Warning, <<"forged">>)),
+    ?assertEqual(nomatch, binary:match(Warning, <<27>>)),
+    ?assertEqual(0, internetdata_stub:calls(Stub)),
+    internetdata_stub:stop(Stub).
+
 %% A killed cache answers every read as a miss, so each request costs a lookup:
 %% through 3.8.0 nothing said so (a core built in `start/2' links its cache to the
 %% application master, which ignores the exit).
