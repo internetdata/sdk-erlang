@@ -194,11 +194,11 @@ end.
 
 `kind` is one of `bad_request`, `unauthorized`, `forbidden`, `rate_limited`, `quota_exceeded`, `server_error`, `network` or `io`. `status` carries the HTTP status where there was one, and `message` is the API's own: a lookup's refusal says what went wrong, and a database call's names its result code, so `NOT_LICENSED`, `LICENSE_EXPIRED` and `IP_NOT_ALLOWED` (a call from an address the key or its organization does not allow) tell you which 403 you got without having to ask us.
 
-Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit carries `Retry-After`, and retrying later works; one without it is `quota_exceeded`: the organization's quota is spent (or a paid key's overage cap is reached), and it lasts until the quota resets. The library retries rate limits for you, but never `quota_exceeded`.
+Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit carries `Retry-After`, and retrying later works; one without it is `quota_exceeded`: the organization's quota is spent (or a paid key's overage cap is reached), and it lasts until the quota resets. An address using no key has a quota of its own, and past it the refusal is the same. The library retries rate limits for you, but never `quota_exceeded`.
 
 ### A spent quota is an error
 
-A key past its organization's quota is refused with a 429, which is the error `quota_exceeded` with `retryable` false, from `lookup/2,3`, `my_ip/1,2`, `lookup_asn/2,3` and `lookup_domain/2,3`, and as that address's value in a `lookup_batch/2,3`. It lasts until the quota resets, so it is never retried. An answer whose `cap_reached` is true (none is today) is the same error with `status` 200, fresh or from the cache, and the answer itself as its `result`, so a program never runs on without the fields it was built on. No option turns this off: match the error to carry on.
+A key past its organization's quota, or an address using no key past its own, is refused with a 429, which is the error `quota_exceeded` with `retryable` false, from `lookup/2,3`, `my_ip/1,2`, `lookup_asn/2,3` and `lookup_domain/2,3`, and as that address's value in a `lookup_batch/2,3`. It lasts until the quota resets, so it is never retried. An answer whose `cap_reached` is true (none is today) is the same error with `status` 200, fresh or from the cache, and the answer itself as its `result`, so a program never runs on without the fields it was built on. No option turns this off: match the error to carry on.
 
 ```erlang
 case internetdata:lookup(Client, <<"146.70.116.130">>) of

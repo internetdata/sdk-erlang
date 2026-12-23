@@ -208,7 +208,7 @@ corpus(Section) ->
 core(Options) ->
     core(Options, verdicts).
 
-%% A core over an origin that answers every address as a Tor exit and a bot, with the
+%% A core over an origin that answers every address as a Tor node and a bot, with the
 %% verdict for the agent sent (none for `no_verdicts'; `verified' for any agent
 %% under `verified_any', with the bot detail a `{verified_any, Bot}' adds),
 %% recording each agent that arrived, `none' for a lookup that sent none.

@@ -13,9 +13,10 @@
 
 %% `rate_limited' and `quota_exceeded' both arrive as HTTP 429 and are NOT the
 %% same thing. A rate limit is the API protecting itself and carries
-%% `Retry-After'; retrying works. A spent quota carries no such header and
-%% retrying will not help until the window rolls over or the limit is raised.
-%% The header is the only thing that distinguishes them.
+%% `Retry-After'; retrying works. A spent quota, the organization's or with no key
+%% the address's own, carries no such header and retrying will not help until the
+%% window rolls over or the limit is raised. The header is the only thing that
+%% distinguishes them.
 %% `io' is the one kind the API never causes: it is a local filesystem failure
 %% while a download is being written, which is the caller's disk rather than our
 %% service, and so is never worth retrying against the API.
@@ -105,8 +106,9 @@ from_transport(Reason) ->
     #{kind => network, message => iolist_to_binary(io_lib:format("~p", [Reason])), retryable => true}.
 
 classify(429, undefined, Message) ->
-    %% No Retry-After means a quota is spent. Nothing else in the response
-    %% separates that from a transient rate limit.
+    %% No Retry-After means a quota is spent: the organization's, or with no key
+    %% the address's own. Nothing else in the response separates that from a
+    %% transient rate limit.
     #{kind => quota_exceeded, message => Message, retryable => false, status => 429};
 classify(429, Seconds, Message) ->
     #{kind => rate_limited, message => Message, retryable => true, status => 429,
