@@ -154,7 +154,7 @@ The cache belongs to one client and is never shared, because two clients holding
 
 ### Private and reserved addresses
 
-Private, loopback, link-local, documentation and multicast addresses (and their IPv6 equivalents, including the 6to4 and Teredo ranges) are not routable on the public internet. The library answers them locally, so they cost no request and no quota:
+Private, loopback, link-local, documentation and multicast addresses (and their IPv6 equivalents, including the 6to4 and Teredo ranges) are not routable on the public internet. The library answers them locally, so they cost no request and no quota. An IPv6 zone (`fe80::1%eth0`) is ignored in judging an address, so a zoned private address is answered locally too:
 
 ```erlang
 {ok, Result} = internetdata:lookup(Client, <<"192.168.1.1">>),

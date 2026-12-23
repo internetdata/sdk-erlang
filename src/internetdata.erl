@@ -216,7 +216,9 @@ lookup(Client, Ip) ->
 %%
 %% An IPv6 address is cached and sent in its canonical text (RFC 5952), so its
 %% spellings (`2A00:1450:0:0:0:0:0:1', `2a00:1450::1') are one entry and one
-%% request; an IPv4-mapped address is the IPv4 address it carries.
+%% request; an IPv4-mapped address is the IPv4 address it carries. A zone
+%% (`fe80::1%eth0') is no part of the address: a zoned bogon is answered locally,
+%% and any other zoned address is sent as passed.
 %%
 %% `user_agent' in `Options' sends the `User-Agent' of the request you are
 %% deciding on. On a paid plan that includes it the answer then
@@ -1548,9 +1550,10 @@ bin(Value) when is_binary(Value) -> Value;
 bin(Value) when is_list(Value) -> list_to_binary(Value).
 
 %% The API answers an AS or a domain at an address's path, in a shape a lookup
-%% cannot read, so anything else is refused before it costs three requests.
+%% cannot read, so anything else is refused before it costs three requests. A zone
+%% is no part of the address, and OTP reads one on a link-local address alone.
 is_address(Addr) ->
-    case inet:parse_strict_address(binary_to_list(Addr)) of
+    case inet:parse_strict_address(binary_to_list(internetdata_bogon:unzoned(Addr))) of
         {ok, _} -> true;
         {error, _} -> false
     end.

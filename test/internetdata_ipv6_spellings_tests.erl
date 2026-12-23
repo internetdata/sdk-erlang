@@ -107,6 +107,45 @@ a_bogon_keeps_the_ip_it_was_passed_as_test() ->
     internetdata:close(Client),
     internetdata_stub:stop(Stub).
 
+%% A zone names the interface and is no part of the address, so a zoned bogon is
+%% one still: answered locally, alone or in a batch, under the text as passed.
+a_zoned_bogon_sends_nothing_and_keeps_the_text_it_was_passed_as_test() ->
+    Stub = internetdata_stub:start(#{}),
+    Client = internetdata:new(#{http => internetdata_stub:http(Stub), retries => 0}),
+    Zoned = [<<"fe80::1%eth0">>, <<"::1%lo">>, <<"FE80::1%12">>, <<"::ffff:10.0.0.1%eth0">>],
+    [?assertMatch({Ip, {ok, #{ip := Ip, is_bogon := true}}}, {Ip, internetdata:lookup(Client, Ip)})
+     || Ip <- Zoned],
+    Got = internetdata:lookup_batch(Client, Zoned),
+    ?assertEqual(lists:sort(Zoned), lists:sort(maps:keys(Got))),
+    [?assertMatch({Ip, {ok, #{ip := Ip, is_bogon := true}}}, {Ip, maps:get(Ip, Got)}) || Ip <- Zoned],
+    ?assertEqual(0, internetdata_stub:calls(Stub)),
+    internetdata:close(Client),
+    internetdata_stub:stop(Stub).
+
+%% A zoned address that is no bogon goes to the API as written, zone and all.
+a_zoned_public_address_is_sent_as_written_test() ->
+    flush(),
+    Ips = [<<"2606:4700:4700::1111%eth0">>, <<"::ffff:8.8.8.8%eth0">>],
+    {Stub, Http} = origin(#{<<"carries">> => hd(Ips), <<"ips">> => tl(Ips)}),
+    Client = internetdata:new(#{http => Http, retries => 0, cache => false}),
+    [?assertMatch({Ip, {ok, _}}, {Ip, internetdata:lookup(Client, Ip)}) || Ip <- Ips],
+    ?assertEqual([<<"/", Ip/binary>> || Ip <- Ips], paths()),
+    _ = internetdata:lookup_batch(Client, Ips),
+    ?assertEqual(Ips, sent_ips()),
+    internetdata:close(Client),
+    internetdata_stub:stop(Stub).
+
+%% Only IPv6 has a zone, so an IPv4 address with one, or a zone with nothing before it,
+%% is no address: refused, and nothing sent.
+a_zone_on_no_ipv6_address_is_no_address_test() ->
+    Stub = internetdata_stub:start(#{}),
+    Client = internetdata:new(#{http => internetdata_stub:http(Stub), retries => 0}),
+    [?assertMatch({Ip, {error, #{kind := bad_request}}}, {Ip, internetdata:lookup(Client, Ip)})
+     || Ip <- [<<"10.0.0.1%eth0">>, <<"8.8.8.8%eth0">>, <<"%eth0">>, <<"example.com%eth0">>]],
+    ?assertEqual(0, internetdata_stub:calls(Stub)),
+    internetdata:close(Client),
+    internetdata_stub:stop(Stub).
+
 %%% ------------------------------------------------------------------ helpers
 
 %% vpndetection's corpus section of this name, inline: internetdata's corpus has none.
