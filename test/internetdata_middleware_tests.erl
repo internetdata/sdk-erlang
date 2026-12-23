@@ -357,6 +357,44 @@ a_private_client_address_warns_once_and_never_reaches_the_network_test() ->
     ?assertNotEqual(nomatch, binary:match(hd(seen(Warnings)), <<"not a public address">>)),
     internetdata_stub:stop(Stub).
 
+%% A header the visitor writes can name a new private address on every request, so
+%% that warning is once per core, whatever the address. A warning of another kind
+%% still comes out after it, and a missing member is still named once.
+corpus_private_client_addresses_warn_once_however_many_there_are_test() ->
+    #{<<"ips">> := Ips, <<"warnings">> := Want} = corpus(<<"bogonWarning">>),
+    Warnings = collector(),
+    {Stub, Core} = serving(#{<<"is_vpn">> => true},
+                           #{ip_selector => internetdata_selectors:header(<<"x-real-ip">>),
+                             block_condition => #{is_hosting => true},
+                             on_warn => sink(Warnings)}),
+    Evaluate = fun(Ip) -> from_header(Core, Ip) end,
+
+    [?assertMatch(#{ip := Ip, result := #{is_bogon := true}}, Evaluate(Ip)) || Ip <- Ips],
+    ?assertEqual(Want, length(seen(Warnings))),
+    ?assertNotEqual(nomatch, binary:match(hd(seen(Warnings)), hd(Ips))),
+    ?assertEqual(0, internetdata_stub:calls(Stub)),
+
+    Evaluate(?PUBLIC_IP),
+    Evaluate(?PUBLIC_IP),
+    ?assertEqual(Want + 1, length(seen(Warnings))),
+    ?assertNotEqual(nomatch, binary:match(lists:last(seen(Warnings)), <<"is_hosting">>)),
+    internetdata_stub:stop(Stub).
+
+%% The same with 20,000 addresses: one line, and one term held for the core.
+twenty_thousand_private_addresses_cost_one_warning_and_one_entry_test_() ->
+    {timeout, 60, fun() ->
+        Warnings = collector(),
+        {Stub, #{warned := Warned} = Core} =
+            serving(#{}, #{ip_selector => internetdata_selectors:header(<<"x-real-ip">>),
+                           on_warn => sink(Warnings)}),
+        [from_header(Core, private(N)) || N <- lists:seq(1, 20000)],
+        ?assertEqual(1, length(seen(Warnings))),
+        ?assertEqual(1, length([Key || {{internetdata_middleware, Ref, _} = Key, _} <- persistent_term:get(),
+                                       Ref =:= Warned])),
+        ?assertEqual(0, internetdata_stub:calls(Stub)),
+        internetdata_stub:stop(Stub)
+    end}.
+
 %% A killed cache answers every read as a miss, so each request costs a lookup:
 %% through 3.8.0 nothing said so (a core built in `start/2' links its cache to the
 %% application master, which ignores the exit).
@@ -596,6 +634,13 @@ serving(Body, Options) ->
     ),
     {ok, Core} = core(Stub, Options),
     {Stub, Core}.
+
+from_header(Core, Ip) ->
+    {ok, Found} = internetdata_middleware:evaluate(Core, view(undefined, #{<<"x-real-ip">> => Ip})),
+    Found.
+
+private(N) ->
+    iolist_to_binary(io_lib:format("10.~b.~b.~b", [N bsr 16, (N bsr 8) band 255, N band 255])).
 
 core(Stub, Options) ->
     internetdata_middleware:new(Options#{
