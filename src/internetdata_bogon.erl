@@ -1,7 +1,7 @@
 %% @doc Local classification of addresses that are not routable on the public internet.
 -module(internetdata_bogon).
 
--export([is_bogon/1, unmapped/1, canonical/1, unzoned/1]).
+-export([is_bogon/1, unmapped/1, canonical/1, unzoned/1, public/1]).
 
 -define(RANGES, {?MODULE, ranges}).
 
@@ -80,6 +80,23 @@ canonical(Ip) when is_binary(Ip) ->
         {ok, {0, 0, 0, 0, 0, 16#ffff, Hi, Lo}} -> list_to_binary(inet:ntoa(v4_of(Hi, Lo)));
         {ok, Addr} when tuple_size(Addr) =:= 8 -> ipv6_text(Addr);
         _ -> Ip
+    end.
+
+%% @doc The one text a public address is held under, whatever its spelling or its
+%% zone, or `undefined' for an address that is not public and text that is none.
+%% Read as strictly as a lookup reads it.
+-spec public(binary()) -> binary() | undefined.
+public(Ip) ->
+    Address = unzoned(Ip),
+    case inet:parse_strict_address(binary_to_list(Address)) of
+        {ok, Parsed} ->
+            case is_bogon(Address) of
+                true -> undefined;
+                false when tuple_size(Parsed) =:= 4 -> list_to_binary(inet:ntoa(Parsed));
+                false -> canonical(Address)
+            end;
+        {error, _} ->
+            undefined
     end.
 
 ipv6_text(Addr) ->
