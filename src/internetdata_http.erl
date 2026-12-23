@@ -80,17 +80,23 @@
 %% callers' answers with its own `timeout_ms' running: eight at once on a client that
 %% had already made a request ran three at a time, and a download's transfer held the
 %% next one's until it ended. A length of 0 reuses a connection only once it is idle.
-%% Set when the profile starts and never again, so an application's own options for it
-%% (a proxy) stay as set.
+%%
+%% An application may start the profile itself, to give it a proxy, so whichever of
+%% the two still holds httpc's own default is set on every start. Any other value
+%% is the application's, and stays.
 -spec ensure_ready() -> ok.
 ensure_ready() ->
     {ok, _} = application:ensure_all_started(inets),
     {ok, _} = application:ensure_all_started(ssl),
     case inets:start(httpc, [{profile, ?PROFILE}]) of
-        {ok, _} ->
-            ok = httpc:set_options([{max_keep_alive_length, 0}, {max_sessions, ?IDLE_CONNECTIONS}], ?PROFILE);
-        {error, {already_started, _}} ->
-            ok
+        {ok, _} -> ok;
+        {error, {already_started, _}} -> ok
+    end,
+    {ok, Held} = httpc:get_options([max_keep_alive_length, max_sessions], ?PROFILE),
+    Ours = [{max_keep_alive_length, 5, 0}, {max_sessions, 2, ?IDLE_CONNECTIONS}],
+    case [{Name, Value} || {Name, Default, Value} <- Ours, lists:member({Name, Default}, Held)] of
+        [] -> ok;
+        Options -> httpc:set_options(Options, ?PROFILE)
     end.
 
 %% @doc The default transport, closing over nothing.

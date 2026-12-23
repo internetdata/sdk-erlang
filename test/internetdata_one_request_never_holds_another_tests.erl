@@ -40,6 +40,22 @@ lookups_in_turn_reuse_a_connection_test_() ->
         internetdata_origin:stop(Origin)
     end}.
 
+%% An application that starts the profile itself, to give it a proxy, still queues
+%% nothing, and what it set for itself stays.
+a_profile_the_application_started_is_tuned_too_test_() ->
+    [{lists:flatten(io_lib:format("~0p", [Set])), fun() ->
+        _ = internetdata:new(#{cache => false}),
+        ok = httpc:set_options([{pipeline_timeout, 7} | Set], internetdata_httpc),
+        _ = internetdata:new(#{cache => false}),
+        {ok, Held} = httpc:get_options([pipeline_timeout, max_keep_alive_length, max_sessions], internetdata_httpc),
+        ok = httpc:set_options([{pipeline_timeout, 0}, {max_keep_alive_length, 0}, {max_sessions, 64}],
+                               internetdata_httpc),
+        ?assertEqual(lists:sort([{pipeline_timeout, 7} | Want]), lists:sort(Held))
+     end} || {Set, Want} <- [{[{max_keep_alive_length, 5}, {max_sessions, 2}],
+                              [{max_keep_alive_length, 0}, {max_sessions, 64}]},
+                             {[{max_keep_alive_length, 3}, {max_sessions, 8}],
+                              [{max_keep_alive_length, 3}, {max_sessions, 8}]}]].
+
 %% A visitor writes any byte in a User-Agent. One that is no UTF-8 has no place in the
 %% batch's JSON body: it goes as U+FFFD, and every address is answered.
 an_agent_that_is_not_utf8_fails_no_address_test_() ->
