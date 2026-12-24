@@ -18,8 +18,8 @@
 %% the chunks overlap.
 -define(ADDRS, [addr(N) || N <- lists:seq(0, 6000)]).
 
-%% Today every endpoint is authenticated, so a keyless client only ever gets a
-%% 401. It still has to BUILD and to send no credential at all: an empty key is
+%% Every database endpoint is licensed, so a keyless client gets a 401 from each.
+%% It still has to BUILD and to send no credential at all: an empty key is
 %% what a missing CI secret interpolates to, and `Bearer ' with nothing behind it
 %% is a worse answer than no header.
 a_keyless_client_sends_no_authorization_header_test() ->

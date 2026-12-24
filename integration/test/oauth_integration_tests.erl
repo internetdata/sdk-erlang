@@ -6,7 +6,7 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
-%% The one client ID the server holds, already public in the CLI's source.
+%% A client the server registers, already public in the CLI's source.
 -define(CLIENT_ID, <<"internetdata-cli">>).
 -define(SINCE, [1, 6, 0]).
 %% From here a client built on the API host signs in at the apex by itself.

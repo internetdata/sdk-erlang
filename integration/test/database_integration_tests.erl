@@ -12,9 +12,8 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
-%% 8 MiB. The smallest published artifacts are a few hundred bytes, so this is
-%% four orders of magnitude of headroom: tripping it means the suite is pointed
-%% somewhere unintended, which is exactly when a transfer must not go ahead.
+%% 8 MiB. Past it the file is not moved: either the suite is pointed somewhere
+%% unintended, or the datasets have outgrown CI.
 -define(CEILING, 8 * 1024 * 1024).
 
 the_catalog_answers_the_family_shape_test_() ->
