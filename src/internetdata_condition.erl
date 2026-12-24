@@ -7,11 +7,15 @@
 %%
 %% ```
 %% #{location => #{country => [<<"CU">>, <<"IR">>, <<"KP">>]}}
-%% #{asn => #{type => <<"hosting">>}}      % a paid plan's member, reported by its path on the basics
+%% #{location => #{city => <<"Vienna">>}} % a paid plan's member, reported by its path on the basics
 %% #{is_vpn => true, vpn => #{provider => <<"nordvpn">>}}
-%% #{is_resproxy => true, resproxy => #{hits => #{gte => 5}}}
-%% [#{is_hosting => true}, #{is_cdn => true}]   % a list is OR
+%% #{dcproxy => #{hits => #{gte => 5}}}
+%% [#{is_vpn => true}, #{is_tor => true}] % a list is OR
 %% '''
+%%
+%% A rule on residential proxies or hosting also refuses people on iCloud Private
+%% Relay, Apple's service for iPhone and Mac users, whose addresses are often seen
+%% as both. Write one in your handler, after `is_relay' has let them through.
 %%
 %% A value may be a scalar (equality, strings without regard to case), a list
 %% meaning any-of, a map of `gte'/`gt'/`lte'/`lt' bounding a number, or a nested
