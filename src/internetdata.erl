@@ -125,7 +125,8 @@ new() ->
 %% not set, and `nil', Elixir's `System.get_env/1' answer for one. The key is
 %% trimmed, so one read from a file with its newline works; one still holding a
 %% control character raises `{badarg, {api_key, control_character}}', naming the
-%% cause and not the key. The client holds the key as a fun, so printing a client,
+%% cause and not the key, and one that is no text raises `{badarg, {api_key,
+%% not_text}}', without it. The client holds the key as a fun, so printing a client,
 %% or the crash report of a process that keeps one as its state, never shows it.
 %%
 %% `base_url' defaults to `https://api.internetdata.io', where every call but the
@@ -1514,12 +1515,21 @@ api_key(Options) ->
         Absent when Absent =:= undefined; Absent =:= false; Absent =:= nil ->
             undefined;
         Key ->
-            Trimmed = trim_blank(bin(Key)),
+            Trimmed = trim_blank(key_text(Key)),
             case {Trimmed, lists:any(fun(C) -> C < 32 orelse C =:= 127 end, binary_to_list(Trimmed))} of
                 {<<>>, _} -> undefined;
                 {_, false} -> internetdata_key:wrap(Trimmed);
                 {_, true} -> erlang:error({badarg, {api_key, control_character}})
             end
+    end.
+
+%% Refused here without the value: the `function_clause' or `badarg' of converting one that
+%% is no text carries it into the crash report.
+key_text(Key) ->
+    try
+        bin(Key)
+    catch
+        error:_ -> erlang:error({badarg, {api_key, not_text}})
     end.
 
 trim_blank(<<C, Rest/binary>>) when C =:= $\s; C >= $\t, C =< $\r ->

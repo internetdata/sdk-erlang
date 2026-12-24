@@ -47,6 +47,20 @@ a_client_built_before_the_key_was_a_fun_still_sends_it_test() ->
                  lists:keyfind(<<"authorization">>, 1, Headers)),
     internetdata_stub:stop(Stub).
 
+%% Refused without the value, which a crash report would print.
+a_key_that_is_no_text_is_refused_without_printing_it_test_() ->
+    [{Name, fun() ->
+        Raised = try internetdata:new(#{api_key => Key, cache => false}) of
+            _ -> built
+        catch
+            Class:Reason:Stack -> {Class, Reason, Stack}
+        end,
+        ?assertMatch({error, {badarg, {api_key, not_text}}, _}, Raised),
+        Text = unicode:characters_to_binary(io_lib:format("~0p", [Raised])),
+        ?assertEqual(nomatch, binary:match(Text, <<"kept-out">>))
+     end} || {Name, Key} <- [{"a tuple", {ok, ?KEY}},
+                             {"a character past U+00FF", binary_to_list(?KEY) ++ [16#4E2D]}]].
+
 %% A release upgrade loads new versions of the library's modules under a client
 %% that lives on: two such loads purge the code its funs were made in.
 a_client_kept_across_two_hot_loads_still_sends_its_key_test_() ->
