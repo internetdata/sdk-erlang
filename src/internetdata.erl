@@ -59,7 +59,8 @@
 
 -opaque client() :: #{
     base_url := binary(),
-    api_key := binary() | undefined,
+    %% A fun, so that printing the client never shows the key.
+    api_key := fun(() -> binary()) | undefined,
     cache := internetdata_cache:cache() | undefined,
     concurrency := pos_integer(),
     retries := non_neg_integer(),
@@ -124,7 +125,8 @@ new() ->
 %% not set, and `nil', Elixir's `System.get_env/1' answer for one. The key is
 %% trimmed, so one read from a file with its newline works; one still holding a
 %% control character raises `{badarg, {api_key, control_character}}', naming the
-%% cause and not the key.
+%% cause and not the key. The client holds the key as a fun, so printing a client,
+%% or the crash report of a process that keeps one as its state, never shows it.
 %%
 %% `base_url' defaults to `https://api.internetdata.io', where every call but the
 %% `oauth_*' ones goes. Those go to the apex it sits under, `api.' dropped and
@@ -1512,7 +1514,7 @@ api_key(Options) ->
             Trimmed = trim_blank(bin(Key)),
             case {Trimmed, lists:any(fun(C) -> C < 32 orelse C =:= 127 end, binary_to_list(Trimmed))} of
                 {<<>>, _} -> undefined;
-                {_, false} -> Trimmed;
+                {_, false} -> internetdata_key:wrap(Trimmed);
                 {_, true} -> erlang:error({badarg, {api_key, control_character}})
             end
     end.

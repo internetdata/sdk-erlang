@@ -9,6 +9,8 @@
 -export([ensure_ready/0, httpc_fun/0, get_json/4, get_json/5, post_json/5, get_redirect/4, get_stream/4,
          escape/1, conforms/2]).
 -export([oauth_request/3, oauth_json_request/3, oauth/4, apex/1]).
+%% The default transport, which a client names by module so a release upgrade keeps it working.
+-export([send/1]).
 
 -export_type([request/0, response/0, result/0, sink/0, fold/0, http_fun/0, member/0]).
 
@@ -111,7 +113,7 @@ ensure_ready() ->
 %% @doc The default transport, closing over nothing.
 -spec httpc_fun() -> http_fun().
 httpc_fun() ->
-    fun send/1.
+    fun ?MODULE:send/1.
 
 %% @doc Fetch and decode a JSON object, retrying what is worth retrying.
 -spec get_json(map(), binary(), [{binary(), binary()}], non_neg_integer()) ->
@@ -388,6 +390,7 @@ get_stream(Client, Url, Sink, Retries) ->
                                         (maps:get(message, Error))/binary>>}}
     end).
 
+%% @private
 -spec send(request()) -> response().
 send(#{sink := Sink} = Request) ->
     stream(Request, Sink);
@@ -560,7 +563,7 @@ headers(#{api_key := undefined, user_agent := Agent}) ->
     [{<<"accept">>, <<"application/json">>}, {<<"user-agent">>, Agent}];
 headers(#{api_key := Key, user_agent := Agent}) ->
     [{<<"accept">>, <<"application/json">>}, {<<"user-agent">>, Agent},
-     {<<"authorization">>, <<"Bearer ", Key/binary>>}].
+     {<<"authorization">>, <<"Bearer ", (Key())/binary>>}].
 
 query_string([]) ->
     <<>>;
