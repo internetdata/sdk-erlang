@@ -37,6 +37,16 @@ a_crash_report_of_a_server_holding_the_client_has_no_key_test() ->
     ?assertNotEqual(nomatch, binary:match(Text, <<"api_key">>)),
     ?assertEqual(nomatch, binary:match(Text, ?KEY)).
 
+%% A client a release upgrade carried over from 2.7.1 holds the key's text.
+a_client_built_before_the_key_was_a_fun_still_sends_it_test() ->
+    Stub = internetdata_stub:start(#{<<"45.83.91.1">> => #{body => internetdata_stub:answer(<<"45.83.91.1">>)}}),
+    Client = internetdata:new(#{http => internetdata_stub:http(Stub), cache => false}),
+    ?assertMatch({ok, _}, internetdata:lookup(Client#{api_key := ?KEY}, <<"45.83.91.1">>)),
+    [Headers] = internetdata_stub:headers_seen(Stub),
+    ?assertEqual({<<"authorization">>, <<"Bearer ", ?KEY/binary>>},
+                 lists:keyfind(<<"authorization">>, 1, Headers)),
+    internetdata_stub:stop(Stub).
+
 %% A release upgrade loads new versions of the library's modules under a client
 %% that lives on: two such loads purge the code its funs were made in.
 a_client_kept_across_two_hot_loads_still_sends_its_key_test_() ->

@@ -563,7 +563,12 @@ headers(#{api_key := undefined, user_agent := Agent}) ->
     [{<<"accept">>, <<"application/json">>}, {<<"user-agent">>, Agent}];
 headers(#{api_key := Key, user_agent := Agent}) ->
     [{<<"accept">>, <<"application/json">>}, {<<"user-agent">>, Agent},
-     {<<"authorization">>, <<"Bearer ", (Key())/binary>>}].
+     {<<"authorization">>, <<"Bearer ", (reveal(Key))/binary>>}].
+
+%% A client built before the key was held as a fun, and kept across a release upgrade,
+%% still holds its text: calling that would fail and print the key.
+reveal(Key) when is_function(Key, 0) -> Key();
+reveal(Key) when is_binary(Key) -> Key.
 
 query_string([]) ->
     <<>>;
