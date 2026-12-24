@@ -2,6 +2,24 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.8.0 - 2026-12-24
+
+### Features
+
+- Middleware: log a lookup that fails, and a key that was never set ([`cd33972`](https://github.com/internetdata/sdk-erlang/commit/cd339728a13c499c93fdaf8f7046f9d81901f153))
+- Middleware: report a misspelled bound operator by its path ([`e8eb232`](https://github.com/internetdata/sdk-erlang/commit/e8eb232b751cd34b7ab3e3a6ad7b9b343dd8d3e6))
+
+### Fixes
+
+- Keep the API key out of logs and crash reports ([`68166fd`](https://github.com/internetdata/sdk-erlang/commit/68166fd58758a1c5d6cd49401a65178cf3e2a114))
+- A client kept from 2.7.1 still sends its key after an upgrade ([`9e98f4f`](https://github.com/internetdata/sdk-erlang/commit/9e98f4fb4892a87d164bb2c01e14d6925af7a401))
+- Refuse an api_key that is no text without printing it ([`9c92e17`](https://github.com/internetdata/sdk-erlang/commit/9c92e1772e7885683ac9b0d224409f2fe1cadac6))
+- Middleware: allow_bots sends no more of an agent than the API reads ([`5f6414e`](https://github.com/internetdata/sdk-erlang/commit/5f6414e1e24b99bf8d8afb41d54bc69202809f93))
+- Retry a download redirect that carries no link ([`2f4a949`](https://github.com/internetdata/sdk-erlang/commit/2f4a94902b3768345706ed6c46f7babfdf85b51a))
+- Bogons: a bare number, two octets or a hexadecimal octet is no address ([`193bcb2`](https://github.com/internetdata/sdk-erlang/commit/193bcb25830c75f66f26346a7838059698db0ce8))
+- Middleware: the spent quota's line speaks of a key or an address ([`f83c08b`](https://github.com/internetdata/sdk-erlang/commit/f83c08b79e657e089b3eff9699b4e77bdc17aff8))
+- Middleware: allow_bots sends the User-Agent of 8 more named crawlers ([`78310ee`](https://github.com/internetdata/sdk-erlang/commit/78310ee1c796d651cc881563490ed494de57e766))
+
 ## 2.7.1 - 2026-12-23
 
 ### Fixes
