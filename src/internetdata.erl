@@ -1107,8 +1107,8 @@ get_json(Client, Path, Query, Member) ->
 %% requires and never sends as null is required, a nullable or optional one
 %% may be absent or null, and every one present has the spec's type, a date
 %% RFC 3339's form as its `format' names, on a day that exists. `standing',
-%% `license_type', `format' and `outcome' stay strings, open sets as the spec
-%% documents them, and a sample row is an object whatever its columns.
+%% `license_type', `format' and `outcome' stay strings, since a value the spec
+%% gains later must still read, and a sample row is an object whatever its columns.
 database() ->
     {object, [{<<"base">>, string, true}, {<<"name">>, string, true}, {<<"summary">>, string, true},
               {<<"standing">>, string, true}, {<<"open">>, boolean, true},
