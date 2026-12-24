@@ -217,8 +217,9 @@ a_capped_answer_and_a_spent_quota_share_one_minute_test() ->
     internetdata_stub:stop(Stub).
 
 %% A failure that is no spent quota never writes the line: a 429 that carries a Retry-After is a
-%% rate limit, and the rest are a server error, a refused key and a bad request.
-a_failure_that_is_no_spent_quota_logs_nothing_test_() ->
+%% rate limit, and the rest are a server error, a refused key and a bad request. Only a refused
+%% key has an error line of its own.
+a_failure_that_is_no_spent_quota_writes_no_quota_line_test_() ->
     Failures = [{<<"a rate limit">>, 429, #{<<"Retry-After">> => <<"30">>}, rate_limited},
                 {<<"a server error">>, 500, #{}, server_error},
                 {<<"a refused key">>, 401, #{}, unauthorized},
@@ -233,7 +234,9 @@ a_failure_that_is_no_spent_quota_logs_nothing_test_() ->
         [?assertMatch({ok, #{error := #{kind := Kind}}},
                       internetdata_middleware:evaluate(Core, view(undefined, #{})))
          || _ <- lists:seq(1, 3)],
-        ?assertEqual([], seen(Errors)),
+        Refused = [K || K <- [unauthorized, forbidden], K =:= Kind],
+        ?assertEqual(length(Refused), length(seen(Errors))),
+        ?assertEqual([], [Line || Line <- seen(Errors), binary:match(Line, <<"quota">>) =/= nomatch]),
         internetdata_stub:stop(Stub)
      end} || {Name, Status, Headers, Kind} <- Failures].
 

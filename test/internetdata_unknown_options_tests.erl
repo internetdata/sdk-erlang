@@ -75,9 +75,8 @@ a_binary_or_string_key_is_named_with_the_atom_to_write_test_() ->
 
 %% It is a warning, said once at build: a request says nothing more about it.
 a_request_repeats_no_warning_test() ->
-    Stub = internetdata_stub:start(#{?PUBLIC_IP => #{status => 200,
-                                                     body => #{<<"ip">> => ?PUBLIC_IP,
-                                                               <<"is_vpn">> => true}}}),
+    Answer = (internetdata_stub:answer(?PUBLIC_IP))#{<<"is_vpn">> => true},
+    Stub = internetdata_stub:start(#{?PUBLIC_IP => #{status => 200, body => Answer}}),
     Handler = log_to_self(),
     {ok, Core} = internetdata_middleware:new(#{
         client => internetdata:new(#{http => internetdata_stub:http(Stub), cache => false, retries => 0}),
@@ -121,7 +120,7 @@ a_full_correct_option_set_warns_nothing_through_the_logger_test() ->
     ?assertEqual([], Logged),
     internetdata_middleware:close(Core).
 
-no_options_at_all_warn_nothing_test() ->
+a_key_alone_warns_nothing_test() ->
     {{ok, Core}, Logged} = build(#{}),
     ?assertEqual([], Logged),
     internetdata_middleware:close(Core).
@@ -161,10 +160,11 @@ a_refused_option_still_refuses_test() ->
 
 %%% ------------------------------------------------------------- helpers
 
-%% What `new/1' answers and what it logged at the default `on_warn'.
+%% What `new/1' answers and what it logged at the default `on_warn'. A key is set, so
+%% that the warning of none is no part of what is read here.
 build(Options) ->
     Handler = log_to_self(),
-    Result = internetdata_middleware:new(Options),
+    Result = internetdata_middleware:new(maps:merge(#{api_key => <<"k">>}, Options)),
     Logged = logged(),
     ok = logger:remove_handler(Handler),
     {Result, Logged}.

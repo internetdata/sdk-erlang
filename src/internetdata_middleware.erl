@@ -32,10 +32,11 @@
 %% share letters by chance, and `fail_open' is no `fail_closed'.
 -define(SUGGEST_AT, 0.9).
 
-%% A spent quota, a 429 or a capped answer, fails every request the same way until the quota
-%% resets or the plan or overage cap changes, so saying so on each one would be an outage of
-%% its own: once a minute per middleware is the one loud signal a site that fails open gets.
--define(CAPPED_LOG_MS, 60000).
+%% A failed lookup is let through, so it is said: a spent quota, a refused key, or a
+%% failure that passes by itself. Each fails request after request until something
+%% changes, and saying so on each one would be an outage of its own, so each of the three
+%% is said at most once a minute per middleware.
+-define(LOG_MS, 60000).
 
 %% The most crawler agents one address is looked up with while it is remembered:
 %% its first agent's hour, whatever follows. At most `?AGENT_ADDRESSES' addresses
@@ -63,6 +64,11 @@
     %% What to block on. Leave it out to only enrich the request.
     block_condition => internetdata_condition:conditions(),
     %% Block when the lookup itself fails. Our outage should not become yours.
+    %% Either way a failed lookup is logged by its kind, each at most once a minute:
+    %% a refused key (`unauthorized', `forbidden') and a spent quota through
+    %% `on_error', and a failure that passes by itself (`network', `server_error',
+    %% `rate_limited') through `on_warn'. A `bad_request', which a visitor can cause,
+    %% is not logged.
     fail_closed => boolean(),
     %% Send the request's own User-Agent with its lookup when it names a crawler,
     %% and never refuse a request whose answer's `user_agent' verdict is
@@ -77,8 +83,8 @@
     on_missing_field => warn | error | ignore,
     %% Where warnings go. Defaults to logger:warning/1.
     on_warn => fun((binary()) -> any()),
-    %% Where the error of a spent quota goes, at most once a minute. Defaults to
-    %% logger:error/1.
+    %% Where the error of a spent quota or a refused key goes, each at most once a
+    %% minute. Defaults to logger:error/1.
     on_error => fun((binary()) -> any())
 }.
 
@@ -107,8 +113,11 @@
     on_warn := fun((binary()) -> any()),
     warned := reference(),
     on_error := fun((binary()) -> any()),
-    %% When a spent quota was last logged, in milliseconds of `erlang:monotonic_time/1'.
-    capped_log := atomics:atomics_ref()
+    %% When a spent quota, a refused key and a passing failure were last logged, in
+    %% milliseconds of `erlang:monotonic_time/1'.
+    capped_log := atomics:atomics_ref(),
+    refused_log := atomics:atomics_ref(),
+    failed_log := atomics:atomics_ref()
 }.
 
 %% @doc Build a core, refusing a condition that constrains nothing and an
@@ -133,7 +142,7 @@ new(Options) ->
 new(Options0, Known) ->
     Options = unset_dropped(Options0),
     case bad_option(Options) of
-        ok -> warn_unset_client(Options0, build(Options, Known));
+        ok -> warn_no_key(Options0, build(Options, Known));
         {Name, Value, Message} -> {error, {bad_option, Name, Value, Message}}
     end.
 
@@ -214,13 +223,15 @@ core(Options, Known, Condition, Client, Owns) ->
         on_warn => OnWarn,
         warned => make_ref(),
         on_error => maps:get(on_error, Options, fun(M) -> logger:error(M) end),
-        capped_log => never_logged()
+        capped_log => never_logged(),
+        refused_log => never_logged(),
+        failed_log => never_logged()
     }}.
 
-%% Set a minute back, so the first spent quota is logged.
+%% Set a minute back, so the first failure is logged.
 never_logged() ->
     Ref = atomics:new(1, [{signed, true}]),
-    ok = atomics:put(Ref, 1, erlang:monotonic_time(millisecond) - ?CAPPED_LOG_MS),
+    ok = atomics:put(Ref, 1, erlang:monotonic_time(millisecond) - ?LOG_MS),
     Ref.
 
 %% @doc Whether a condition was configured at all.
@@ -279,10 +290,10 @@ crawler_pattern() ->
 %% @doc Classify one request.
 %%
 %% A failed LOOKUP is not an error here: it lands on the `error' key and the
-%% request is let through, a spent quota's `quota_exceeded' (the 429, or an answer carrying
-%% `cap_reached' true, which none does today) included: nothing is attached, and the failure is
-%% logged at error level, naming `quota_exceeded', at most once a minute per core. What CAN fail
-%% is a misconfiguration - a condition naming a member the plan does not serve, or `allow_bots'
+%% request is let through (`fail_closed' refuses it), with nothing attached. A spent quota's
+%% `quota_exceeded' (the 429, or an answer carrying `cap_reached' true, which none does today),
+%% a refused key, a network failure, a server fault and a rate limit are logged by kind, each
+%% at most once a minute per core. What CAN fail is a misconfiguration - a condition naming a member the plan does not serve, or `allow_bots'
 %% sending an agent that is answered no verdict, with `on_missing_field' set to `error'.
 -spec evaluate(core(), internetdata_selectors:view()) ->
     {ok, lookup()} | {error, {missing_members, [binary()], binary()}}.
@@ -361,7 +372,7 @@ classify(Core, Ip, Claim) ->
     end,
     case internetdata:lookup(maps:get(client, Core), Ip, Options) of
         {error, Error} ->
-            report_capped(Core, Error),
+            report_failure(Core, Error),
             {ok, #{
                 blocked => maps:get(fail_closed, Core),
                 ip => Ip,
@@ -375,25 +386,42 @@ classify(Core, Ip, Claim) ->
             end
     end.
 
-%% A spent quota is a failed lookup that nobody sees fail: the request goes on without
-%% what the lookup was for. A 429 carries no answer and a capped answer carries one, and both
-%% are logged here, a minute's one line for the two together. The first in a minute says so at
-%% error level, and the rest of that minute's are not logged. Of everyone failing at once, one
-%% process wins the exchange and logs.
-report_capped(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exceeded}) ->
+%% A failed lookup is one nobody sees fail: the request goes on without what the lookup was
+%% for. So its kind and what became of the request are logged, and nothing else, since a
+%% message, an address or a header could hold anything. A spent quota and a refused key stay
+%% until someone acts, so they are errors, and the rest pass by themselves. A `bad_request'
+%% is not logged, since a visitor can cause one. Of everyone failing at once, one process
+%% wins the minute and logs.
+report_failure(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exceeded}) ->
+    _ = due(Logged) andalso
+        OnError(<<"a lookup failed with quota_exceeded: this key's or this address's quota is spent, "
+                  "so requests carry no lookup result until it resets or its overage cap is "
+                  "raised (logged at most once a minute)">>),
+    ok;
+report_failure(#{on_error := OnError, refused_log := Logged} = Core, #{kind := Kind})
+  when Kind =:= unauthorized; Kind =:= forbidden ->
+    _ = due(Logged) andalso
+        OnError(<<"a lookup raised ", (atom_to_binary(Kind))/binary, ": the API refused this API key, "
+                  "so requests are not being checked. This one was ", (outcome(Core))/binary,
+                  ", with nothing attached. Set a key that works (logged at most once a minute).">>),
+    ok;
+report_failure(#{on_warn := OnWarn, failed_log := Logged} = Core, #{kind := Kind})
+  when Kind =:= network; Kind =:= server_error; Kind =:= rate_limited ->
+    _ = due(Logged) andalso
+        OnWarn(<<"a lookup raised ", (atom_to_binary(Kind))/binary, ", so this request was ",
+                 (outcome(Core))/binary, " without being checked (logged at most once a minute).">>),
+    ok;
+report_failure(_Core, _Error) ->
+    ok.
+
+outcome(#{fail_closed := true}) -> <<"refused">>;
+outcome(#{fail_closed := false}) -> <<"let through">>.
+
+%% Whether a line's minute has passed, taking it if so.
+due(Logged) ->
     Now = erlang:monotonic_time(millisecond),
     Last = atomics:get(Logged, 1),
-    case Now - Last >= ?CAPPED_LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok of
-        true ->
-            _ = OnError(<<"a lookup failed with quota_exceeded: this key's or this address's quota is spent, "
-                          "so requests carry no lookup result until it resets or its overage cap is "
-                          "raised (logged at most once a minute)">>),
-            ok;
-        false ->
-            ok
-    end;
-report_capped(_Core, _Error) ->
-    ok.
+    Now - Last >= ?LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok.
 
 decide(#{condition := undefined}, Ip, _Claim, Result) ->
     {ok, #{blocked => false, ip => Ip, result => Result, error => undefined}};
@@ -694,10 +722,11 @@ unset_dropped(Options) ->
                          andalso (Value =:= undefined orelse Value =:= null orelse Value =:= nil))
                 end, Options).
 
-%% A `client' that was looked up and not found leaves the core to build its own, with
-%% no key unless one came beside it: every lookup then goes unauthenticated, so it is
-%% said once. Left out altogether, `client' says nothing, as ever.
-warn_unset_client(#{client := Unset} = Options, {ok, #{client := #{api_key := undefined}} = Core} = Built)
+%% A core built with no key and no client of the caller's looks addresses up as nobody, which
+%% an unset variable reads the same as, so it is said once. `false', `nil', `null' and a blank
+%% key have their own lines (`unset_key/3'). A `client' that was looked up and not found leaves
+%% the core to build its own the same way, and says that instead.
+warn_no_key(#{client := Unset} = Options, {ok, #{client := #{api_key := undefined}} = Core} = Built)
   when Unset =:= undefined; Unset =:= null; Unset =:= nil ->
     case maps:get(api_key, Options, undefined) of
         undefined ->
@@ -708,7 +737,20 @@ warn_unset_client(#{client := Unset} = Options, {ok, #{client := #{api_key := un
         _Warned ->
             Built
     end;
-warn_unset_client(_Options, Built) ->
+warn_no_key(#{client := _}, Built) ->
+    Built;
+warn_no_key(Options, {ok, Core} = Built) ->
+    case maps:get(api_key, Options, undefined) of
+        undefined ->
+            _ = (maps:get(on_warn, Core))(<<"no API key is set, so addresses are looked up on the small "
+                                            "quota this server's own address has, with the basic fields "
+                                            "alone. Pass api_key, or a client of your own: "
+                                            "https://app.internetdata.io">>),
+            Built;
+        _Warned ->
+            Built
+    end;
+warn_no_key(_Options, Built) ->
     Built.
 
 %% An option's value, or its default when it is left out or unset.
