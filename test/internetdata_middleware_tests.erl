@@ -135,6 +135,17 @@ corpus_a_spent_quota_fails_open_and_closed_only_when_asked_test() ->
     [?assertNotEqual(nomatch, binary:match(Line, maps:get(<<"names">>, Log))) || Line <- Lines],
     internetdata_stub:stop(Stub).
 
+%% A middleware with no key spends its address's quota, not an organization's.
+a_spent_quota_is_worded_for_a_key_or_an_address_test() ->
+    Stub = spent_quota(),
+    Errors = collector(),
+    {ok, Core} = core(Stub, #{ip_selector => fixed(?PUBLIC_IP), on_error => sink(Errors)}),
+    {ok, _} = internetdata_middleware:evaluate(Core, view(undefined, #{})),
+    [Line] = seen(Errors),
+    ?assertNotEqual(nomatch, binary:match(Line, <<"this key's or this address's quota is spent">>)),
+    ?assertEqual(nomatch, binary:match(Line, <<"organization">>)),
+    internetdata_stub:stop(Stub).
+
 %% With no condition either: the lookup failed, so nothing is attached.
 a_spent_quota_attaches_nothing_with_no_condition_test() ->
     Stub = spent_quota(),

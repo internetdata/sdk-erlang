@@ -385,7 +385,7 @@ report_capped(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exce
     Last = atomics:get(Logged, 1),
     case Now - Last >= ?CAPPED_LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok of
         true ->
-            _ = OnError(<<"a lookup failed with quota_exceeded: this organization's quota is spent, "
+            _ = OnError(<<"a lookup failed with quota_exceeded: this key's or this address's quota is spent, "
                           "so requests carry no lookup result until it resets or its overage cap is "
                           "raised (logged at most once a minute)">>),
             ok;
