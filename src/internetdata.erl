@@ -655,9 +655,12 @@ oauth_device_authorization(Client, ClientId) ->
 %% @doc Start a device sign-in: show the person `user_code' and
 %% `verification_uri', then call {@link oauth_poll_device_token/3}.
 %%
-%% Client IDs are issued on request from support@internetdata.io. `scope' is one
-%% space-delimited string, sent as given; the server grants what the client may
-%% ask for and silently drops the rest.
+%% Only a client InternetData registered, such as its CLI, can use the device
+%% flow. Any other app uses the authorization code flow
+%% ({@link oauth_authorization_url/4}), and its client ID is the https URL of a
+%% client metadata document it serves, or the ID that {@link oauth_register/2}
+%% returns. `scope' is one space-delimited string, sent as given; the server grants
+%% what the client may ask for and silently drops the rest.
 -spec oauth_device_authorization(client(), binary() | string(), device_authorization_options()) ->
     {ok, internetdata_oauth:device_authorization()} | {error, internetdata_error:error()}.
 oauth_device_authorization(Client, ClientId, Options) ->
