@@ -30,8 +30,8 @@ jobs:
       # --repo hexpm is REQUIRED, not decoration: without it rebar3_hex takes a
       # code path that never merges the environment into the repo config, so
       # HEX_API_KEY is ignored and this fails with "No write key found for user"
-      # however correctly the secret is set. Hex publishes no OIDC path, so
-      # every release needs the key.
+      # however correctly the secret is set. Hex's OIDC publishing (Workload
+      # Identity) is not used here, so every release needs the key.
       # A NEW package's first release is staged for its owner's approval rather
       # than published, and rebar3 exits 0 for it. Failing here skips the GitHub
       # Release, which would otherwise announce a version hex.pm does not serve;
