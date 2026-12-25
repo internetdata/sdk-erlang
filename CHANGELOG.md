@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.9.0 - 2026-12-25
+
+### Features
+
+- Middleware: say when a crawler's agent was withheld from the lookup ([`30ab069`](https://github.com/internetdata/sdk-erlang/commit/30ab069ddda6cbf7a5e00e22c30c73ec57c1c219))
+
+### Fixes
+
+- Keep the API key out of the error when inets is stopped ([`bae68a0`](https://github.com/internetdata/sdk-erlang/commit/bae68a098f8ebb46c2fe5c3cac098abd04e476e2))
+- Look up again after inets restarts, and name a crash in httpc without its stack ([`d9f96c4`](https://github.com/internetdata/sdk-erlang/commit/d9f96c4ffd4678a7aa621b988a0b20ce2a623831))
+- Middleware: recognize seven more crawlers ([`b8c923e`](https://github.com/internetdata/sdk-erlang/commit/b8c923e3ad39509955043c02a0c2bca818edbd2e))
+
 ## 2.8.0 - 2026-12-24
 
 ### Features
