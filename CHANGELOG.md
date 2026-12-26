@@ -2,6 +2,23 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.10.0 - 2026-12-26
+
+### Features
+
+- Read a place's region and coordinate precision ([`3603b51`](https://github.com/internetdata/sdk-erlang/commit/3603b516c297f65103849dbc0d736fa636f5a183))
+- Middleware: log a 404 as a wrong base URL ([`3d428eb`](https://github.com/internetdata/sdk-erlang/commit/3d428eb33779546db4fcf49e012d94d10b24b144))
+
+### Fixes
+
+- Refuse text that is no IP address without repeating it ([`93bf766`](https://github.com/internetdata/sdk-erlang/commit/93bf766b8d2713fb5861bd9c8882af836fdaeb4d))
+- Refuse a lookup answer holding null anywhere but a place's coordinates ([`6183288`](https://github.com/internetdata/sdk-erlang/commit/6183288658bb711fdad207bd7c5088d55f7b277c))
+- Keep a base URL's user and password out of printed clients and sign-in links ([`3670386`](https://github.com/internetdata/sdk-erlang/commit/36703865cb76256050e80110a226bec688ad72be))
+- Refuse base URL logins httpc cannot decode, as bad_option in the middleware ([`85bdf83`](https://github.com/internetdata/sdk-erlang/commit/85bdf8387ff89b5d3153228d2fc32be9fbeb7ab4))
+- Refuse options that are no map without printing them ([`ef7ae9d`](https://github.com/internetdata/sdk-erlang/commit/ef7ae9dc079ae3ae5e1d7d13bbd27d5bf1220dfd))
+- Keep a middleware core working across hot code upgrades ([`410fd85`](https://github.com/internetdata/sdk-erlang/commit/410fd85525e5fc371ac4b10acddea6b07db9988c))
+- Middleware: recognize eight more crawlers ([`28a4510`](https://github.com/internetdata/sdk-erlang/commit/28a45106071d09ed62c209a7d4fa300ec1898170))
+
 ## 2.9.0 - 2026-12-25
 
 ### Features
