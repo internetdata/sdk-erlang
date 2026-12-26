@@ -8,11 +8,14 @@
 -define(SECRET, <<"kept-out-of-logs-7d3a">>).
 
 a_login_is_sent_and_never_printed_or_linked_test() ->
-    {Port, Listener} = origin(),
+    Ref = make_ref(),
+    {Port, Listener} = origin(Ref),
     Base = <<"http://user:", ?SECRET/binary, "@127.0.0.1:", (integer_to_binary(Port))/binary, "/">>,
     Client = internetdata:new(#{base_url => Base, cache => false, retries => 0}),
     ?assertMatch({ok, #{ip := ?IP}}, internetdata:lookup(Client, ?IP)),
-    Sent = receive {request, Request} -> Request after 5000 -> none end,
+    %% Tagged with this test's own ref: other modules' tests run in the same process and leave
+    %% messages of theirs behind.
+    Sent = receive {Ref, Request} -> Request after 5000 -> none end,
     Basic = base64:encode(<<"user:", ?SECRET/binary>>),
     ?assertNotEqual(nomatch, binary:match(Sent, <<"Basic ", Basic/binary>>)),
     {ok, Core} = internetdata_middleware:new(#{base_url => Base}),
@@ -92,16 +95,25 @@ printed(Term) ->
     unicode:characters_to_binary(io_lib:format("~0p", [Term])).
 
 %% Answers one lookup, handing the test the request as it arrived.
-origin() ->
+origin(Ref) ->
     {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
     {ok, Port} = inet:port(Listener),
     Test = self(),
     Body = iolist_to_binary(json:encode(internetdata_stub:answer(?IP))),
     spawn(fun() ->
         {ok, Socket} = gen_tcp:accept(Listener),
-        {ok, Request} = gen_tcp:recv(Socket, 0, 5000),
-        Test ! {request, Request},
+        Test ! {Ref, head(Socket, <<>>)},
         ok = gen_tcp:send(Socket, ["HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: ",
                                    integer_to_list(byte_size(Body)), "\r\n\r\n", Body])
     end),
     {Port, Listener}.
+
+%% A request's header lines, which may arrive in more than one read.
+head(Socket, Read) ->
+    case binary:match(Read, <<"\r\n\r\n">>) of
+        nomatch ->
+            {ok, More} = gen_tcp:recv(Socket, 0, 5000),
+            head(Socket, <<Read/binary, More/binary>>);
+        _ ->
+            Read
+    end.
