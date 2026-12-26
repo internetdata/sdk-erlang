@@ -32,10 +32,10 @@
 %% share letters by chance, and `fail_open' is no `fail_closed'.
 -define(SUGGEST_AT, 0.9).
 
-%% A failed lookup is let through, so it is said: a spent quota, a refused key, or a
-%% failure that passes by itself. Each fails request after request until something
-%% changes, and saying so on each one would be an outage of its own, so each of the three
-%% is said at most once a minute per middleware.
+%% A failed lookup is let through, so it is said: a spent quota, a refused key or a wrong
+%% base URL, and a failure that passes by itself. Each fails request after request until
+%% something changes, and saying so on each one would be an outage of its own, so each of
+%% the three is said at most once a minute per middleware.
 -define(LOG_MS, 60000).
 
 %% The most crawler agents one address is looked up with while it is remembered:
@@ -69,10 +69,10 @@
     block_condition => internetdata_condition:conditions(),
     %% Block when the lookup itself fails. Our outage should not become yours.
     %% Either way a failed lookup is logged by its kind, each at most once a minute:
-    %% a refused key (`unauthorized', `forbidden') and a spent quota through
-    %% `on_error', and a failure that passes by itself (`network', `server_error',
-    %% `rate_limited') through `on_warn'. A `bad_request', which a visitor can cause,
-    %% is not logged.
+    %% a refused key (`unauthorized', `forbidden'), a spent quota and a 404, which
+    %% says the base URL is wrong, through `on_error', and a failure that passes by
+    %% itself (`network', `server_error', `rate_limited') through `on_warn'. Any
+    %% other `bad_request', which a visitor can cause, is not logged.
     fail_closed => boolean(),
     %% Send the request's own User-Agent with its lookup when it names a crawler,
     %% and never refuse a request whose answer's `user_agent' verdict is
@@ -89,8 +89,9 @@
     on_missing_field => warn | error | ignore,
     %% Where warnings go. Defaults to logger:warning/1.
     on_warn => fun((binary()) -> any()),
-    %% Where the error of a spent quota or a refused key goes, each at most once a
-    %% minute. Defaults to logger:error/1.
+    %% Where the error of a spent quota, a refused key or a wrong base URL goes, at
+    %% most once a minute each, the last two on one clock. Defaults to
+    %% logger:error/1.
     on_error => fun((binary()) -> any())
 }.
 
@@ -306,8 +307,9 @@ crawler_pattern() ->
 %% A failed LOOKUP is not an error here: it lands on the `error' key and the
 %% request is let through (`fail_closed' refuses it), with nothing attached. A spent quota's
 %% `quota_exceeded' (the 429, or an answer carrying `cap_reached' true, which none does today),
-%% a refused key, a network failure, a server fault and a rate limit are logged by kind, each
-%% at most once a minute per core. What CAN fail is a misconfiguration - a condition naming a member the plan does not serve, or `allow_bots'
+%% a refused key, a wrong base URL (a 404), a network failure, a server fault and a rate
+%% limit are logged by kind, each at most once a minute per core. What CAN fail is a
+%% misconfiguration - a condition naming a member the plan does not serve, or `allow_bots'
 %% sending an agent that is answered no verdict, with `on_missing_field' set to `error'.
 -spec evaluate(core(), internetdata_selectors:view()) ->
     {ok, lookup()} | {error, {missing_members, [binary()], binary()}}.
@@ -424,10 +426,10 @@ classify(Core, Ip, Claim) ->
 
 %% A failed lookup is one nobody sees fail: the request goes on without what the lookup was
 %% for. So its kind and what became of the request are logged, and nothing else, since a
-%% message, an address or a header could hold anything. A spent quota and a refused key stay
-%% until someone acts, so they are errors, and the rest pass by themselves. A `bad_request'
-%% is not logged, since a visitor can cause one. Of everyone failing at once, one process
-%% wins the minute and logs.
+%% message, an address or a header could hold anything. A spent quota, a refused key and a
+%% wrong base URL stay until someone acts, so they are errors, and the rest pass by
+%% themselves. Any other `bad_request' is not logged, since a visitor can cause one. Of
+%% everyone failing at once, one process wins the minute and logs.
 report_failure(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exceeded}) ->
     _ = due(Logged) andalso
         OnError(<<"a lookup failed with quota_exceeded: this key's or this address's quota is spent, "
@@ -440,6 +442,14 @@ report_failure(#{on_error := OnError, refused_log := Logged} = Core, #{kind := K
         OnError(<<"a lookup raised ", (atom_to_binary(Kind))/binary, ": the API refused this API key, "
                   "so requests are not being checked. This one was ", (outcome(Core))/binary,
                   ", with nothing attached. Set a key that works (logged at most once a minute).">>),
+    ok;
+%% The API answers no address with a 404, so one says the base URL is wrong and nobody is being
+%% checked: an error, on the refused key's clock.
+report_failure(#{on_error := OnError, refused_log := Logged} = Core, #{kind := bad_request, status := 404}) ->
+    _ = due(Logged) andalso
+        OnError(<<"a lookup raised bad_request: the API answered 404, which it never does for an address, "
+                  "so check the base URL. This request was ", (outcome(Core))/binary,
+                  " without being checked (logged at most once a minute).">>),
     ok;
 report_failure(#{on_warn := OnWarn, failed_log := Logged} = Core, #{kind := Kind})
   when Kind =:= network; Kind =:= server_error; Kind =:= rate_limited ->
