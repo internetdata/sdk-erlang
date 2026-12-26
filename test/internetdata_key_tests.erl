@@ -73,7 +73,7 @@ a_client_kept_across_two_hot_loads_still_sends_its_key_test_() ->
         spawn(fun() -> serve(Listener, Self) end),
         Client = internetdata:new(#{api_key => ?KEY, cache => false, retries => 0,
                                     base_url => "http://127.0.0.1:" ++ integer_to_list(Port)}),
-        Originals = [hot_load_changed(Module) || Module <- [internetdata, internetdata_http]],
+        Originals = [internetdata_upgrade:load_changed(Module) || Module <- [internetdata, internetdata_http]],
         try
             ?assertMatch({ok, #{ip := <<"45.83.91.1">>}}, internetdata:lookup(Client, <<"45.83.91.1">>)),
             receive
@@ -83,7 +83,7 @@ a_client_kept_across_two_hot_loads_still_sends_its_key_test_() ->
                 ?assert(false)
             end
         after
-            [restore(Original) || Original <- Originals],
+            [internetdata_upgrade:restore(Original) || Original <- Originals],
             gen_tcp:close(Listener)
         end
     end}.
@@ -281,22 +281,3 @@ refuse_badly(Listener) ->
     ok = gen_tcp:send(Socket, "HTTP/1.1 503 Service Unavailable\r\nretry-after: 1x\r\ncontent-length: 0\r\n"
                               "connection: close\r\n\r\n"),
     gen_tcp:close(Socket).
-
-%% Load a version of the module that differs from the one running, twice, so the
-%% version the client was built by is gone.
-hot_load_changed(Module) ->
-    {Module, Beam, File} = code:get_object_code(Module),
-    {ok, {Module, [{abstract_code, {raw_abstract_v1, Forms}}]}} = beam_lib:chunks(Beam, [abstract_code]),
-    Added = {function, 1, added_by_an_upgrade, 0, [{clause, 1, [], [], [{atom, 1, ok}]}]},
-    {ok, Module, Changed} = compile:forms([F || F <- Forms, element(1, F) =/= eof] ++ [Added],
-                                          [debug_info, export_all, nowarn_export_all]),
-    [begin
-         code:purge(Module),
-         {module, Module} = code:load_binary(Module, File, Changed)
-     end || _ <- [1, 2]],
-    {Module, Beam, File}.
-
-restore({Module, Beam, File}) ->
-    code:purge(Module),
-    {module, Module} = code:load_binary(Module, File, Beam),
-    code:purge(Module).
