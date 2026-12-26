@@ -398,8 +398,8 @@ an_isp_proxys_answer_says_so_and_whose_it_is_test() ->
     ?assertEqual(#{}, maps:get(ispproxy, Bogon)),
     internetdata_stub:stop(Stub).
 
-%% A paid answer's `is_place' and `place' say an address sits in a known place. The point is `null' when the
-%% place has none, as the answer serves it, never 0, a number is the number served, a free key's answer
+%% A paid answer's `is_place' and `place' say an address sits in a known place. The point is `null' for a
+%% place that moves, as the answer serves it, never 0, a number is the number served, a free key's answer
 %% carries neither key, and a bogon's carries both, false and empty.
 an_ip_places_answer_reads_its_point_a_null_one_and_nothing_on_a_free_key_test() ->
     Paid = fun(Ip, Place) ->
@@ -415,11 +415,13 @@ an_ip_places_answer_reads_its_point_a_null_one_and_nothing_on_a_free_key_test() 
     C = client(Stub),
     {ok, Numbers} = internetdata:lookup(C, <<"37.218.227.5">>),
     ?assertMatch(#{is_place := true,
-                   place := #{category := <<"airport">>, name := <<"Heathrow Airport">>,
-                              brand := <<"Heathrow Airport Holdings">>, city := <<"West Drayton">>,
+                   place := #{category := <<"airport">>, name := <<"London Heathrow Airport">>,
+                              brand := <<"Heathrow Airport Holdings">>, city := <<"London">>,
+                              region := <<"England">>, coord_precision := <<"place">>,
                               country := <<"GB">>, iata := <<"LHR">>, confidence := <<"medium">>,
-                              latitude := 51.4775, longitude := -0.46139}}, Numbers),
-    ?assertEqual([brand, category, city, confidence, country, iata, latitude, longitude, name],
+                              latitude := 51.472, longitude := -0.46145}}, Numbers),
+    ?assertEqual([brand, category, city, confidence, coord_precision, country, iata, latitude, longitude, name,
+                  region],
                  lists:sort(maps:keys(maps:get(place, Numbers)))),
     {ok, Null} = internetdata:lookup(C, <<"103.120.113.104">>),
     #{place := NullPlace} = Null,
@@ -2064,10 +2066,10 @@ routes(Addrs) ->
 %% A paid answer carrying every member, each detail populated.
 %% A place with its point, as the API answers one.
 ip_place() ->
-    #{<<"category">> => <<"airport">>, <<"name">> => <<"Heathrow Airport">>,
-      <<"brand">> => <<"Heathrow Airport Holdings">>, <<"latitude">> => 51.4775, <<"longitude">> => -0.46139,
-      <<"city">> => <<"West Drayton">>, <<"country">> => <<"GB">>, <<"iata">> => <<"LHR">>,
-      <<"confidence">> => <<"medium">>}.
+    #{<<"category">> => <<"airport">>, <<"name">> => <<"London Heathrow Airport">>,
+      <<"brand">> => <<"Heathrow Airport Holdings">>, <<"latitude">> => 51.472, <<"longitude">> => -0.46145,
+      <<"city">> => <<"London">>, <<"region">> => <<"England">>, <<"coord_precision">> => <<"place">>,
+      <<"country">> => <<"GB">>, <<"iata">> => <<"LHR">>, <<"confidence">> => <<"medium">>}.
 
 lookup_ok() ->
     Class = #{<<"provider">> => <<"mullvad">>, <<"provider_name">> => <<"Mullvad">>, <<"confidence">> => <<"high">>,

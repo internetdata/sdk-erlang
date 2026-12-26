@@ -27,7 +27,7 @@
 %% missing key there, never `false', an empty binary or an empty map.
 %%
 %% <b>A member the spec makes nullable and the answer serves as null is the atom `null'</b>, never 0 or an
-%% empty binary: a place's `latitude' and `longitude' when it has no point, a download's `bytes', an entitlement's
+%% empty binary: a place's `latitude' and `longitude' for a place that moves, a download's `bytes', an entitlement's
 %% `hard_limit'. A number reads as the number served, and a point of another type is a retried `server_error'.
 %%
 %% <b>Deprecated, and still returned:</b> an address's and an AS's `hosted_domains' and a domain's
@@ -116,7 +116,8 @@
     first_seen => binary(),
     last_seen => binary()
 }.
-%% A place's point is `null' when the place has none, as the API serves it, never 0.
+%% A place's point is `null' for a place that moves, as the API serves it, never 0.
+%% `coord_precision' says what the point is: `place', `address', `postal_code' or `city'.
 -type place() :: #{
     category => binary(),
     name => binary(),
@@ -126,7 +127,9 @@
     city => binary(),
     country => binary(),
     iata => binary(),
-    confidence => binary()
+    confidence => binary(),
+    region => binary(),
+    coord_precision => binary()
 }.
 -type user_agent() :: #{
     agent := binary(),
@@ -697,6 +700,8 @@ key(place, <<"city">>) -> city;
 key(place, <<"country">>) -> country;
 key(place, <<"iata">>) -> iata;
 key(place, <<"confidence">>) -> confidence;
+key(place, <<"region">>) -> region;
+key(place, <<"coord_precision">>) -> coord_precision;
 key(user_agent, <<"agent">>) -> agent;
 key(user_agent, <<"kind">>) -> kind;
 key(user_agent, <<"verdict">>) -> verdict;
