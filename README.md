@@ -194,6 +194,8 @@ end.
 
 `kind` is one of `bad_request`, `unauthorized`, `forbidden`, `rate_limited`, `quota_exceeded`, `server_error`, `network` or `io`. `status` carries the HTTP status where there was one, and `message` is the API's own: a lookup's refusal says what went wrong, and a database call's names its result code, so `NOT_LICENSED`, `LICENSE_EXPIRED` and `IP_NOT_ALLOWED` (a call from an address the key or its organization does not allow) tell you which 403 you got without having to ask us.
 
+When a server sends a damaged TLS record, OTP's `httpc` logs a crash report of its own that holds the request, your API key included, which the library cannot stop without changing your application's logger: `logger:add_primary_filter(httpc_crash, {fun(#{msg := {report, #{label := {gen_server, terminate}, process_label := {https, _, _}}}}, _) -> stop; (_, _) -> ignore end, none})` drops those reports.
+
 Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit carries `Retry-After`, and retrying later works; one without it is `quota_exceeded`: the organization's quota is spent (or a paid key's overage cap is reached), and it lasts until the quota resets. An address using no key has a quota of its own, and past it the refusal is the same. The library retries rate limits for you, but never `quota_exceeded`.
 
 ### A spent quota is an error
