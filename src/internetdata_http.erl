@@ -9,6 +9,7 @@
 -export([ensure_ready/0, httpc_fun/0, get_json/4, get_json/5, post_json/5, get_redirect/4, get_stream/4,
          escape/1, conforms/2]).
 -export([oauth_request/3, oauth_json_request/3, oauth/4, apex/1]).
+-export([split_login/1, base_url/1, without_login/1]).
 %% The default transport, which a client names by module so a release upgrade keeps it working.
 -export([send/1]).
 
@@ -302,9 +303,9 @@ unreadable(Status, Message) ->
 %% token endpoint an `authorization' header reads as client authentication. A form
 %% is POSTed, its type riding as the content-type header `whole/1' hands to httpc.
 -spec oauth_request(map(), binary(), [{binary(), binary()}] | undefined) -> request().
-oauth_request(#{base_url := BaseUrl, timeout_ms := TimeoutMs, user_agent := Agent}, Path, Form) ->
+oauth_request(#{timeout_ms := TimeoutMs, user_agent := Agent} = Client, Path, Form) ->
     Headers = [{<<"accept">>, <<"application/json">>}, {<<"user-agent">>, Agent}],
-    Request = #{method => get, url => <<(apex(BaseUrl))/binary, Path/binary>>,
+    Request = #{method => get, url => <<(apex(base_url(Client)))/binary, Path/binary>>,
                 headers => Headers, timeout_ms => TimeoutMs},
     case Form of
         undefined ->
@@ -326,6 +327,51 @@ apex(BaseUrl) ->
         {match, [Scheme, <<"-", Env/binary>>, Rest]} -> <<Scheme/binary, Env/binary, ".", Rest/binary>>;
         nomatch -> BaseUrl
     end.
+
+%% @doc Take the login (`user:password@') off a base URL, so a client keeps it apart from the URL
+%% it prints. `Sendable' says whether httpc can send it: with a login it cannot, such as one
+%% holding a space or a `/' written as is, every call fails.
+-spec split_login(binary()) -> {binary(), binary() | undefined, Sendable :: boolean()}.
+split_login(Url) ->
+    case uri_string:parse(Url) of
+        #{scheme := Scheme} = Parsed ->
+            case {lists:member(string:lowercase(Scheme), [<<"http">>, <<"https">>]), Parsed} of
+                {true, #{userinfo := Login}} ->
+                    {iolist_to_binary(string:replace(Url, <<Login/binary, "@">>, <<>>)), Login, true};
+                {true, _} ->
+                    {Url, undefined, true};
+                {false, _} ->
+                    unsendable(Url)
+            end;
+        _ ->
+            unsendable(Url)
+    end.
+
+%% Whatever stands before the last `@' is taken for the login.
+unsendable(Url) ->
+    case re:run(Url, <<"^((?:[^/@]*//)?)(.*)@([^@]*)$">>, [dotall, {capture, all_but_first, binary}]) of
+        {match, [Prefix, Login, Rest]} -> {<<Prefix/binary, Rest/binary>>, Login, false};
+        nomatch -> {Url, undefined, true}
+    end.
+
+%% @doc The base URL requests go to, its login put back.
+-spec base_url(map()) -> binary().
+base_url(#{base_url := BaseUrl} = Client) ->
+    %% A client built by an older release holds its login in the URL and has no `login'.
+    case maps:get(login, Client, undefined) of
+        undefined ->
+            BaseUrl;
+        Login ->
+            {match, [Prefix, Rest]} = re:run(BaseUrl, <<"^((?:[^/@]*//)?)(.*)$">>,
+                                             [dotall, {capture, all_but_first, binary}]),
+            <<Prefix/binary, (Login())/binary, "@", Rest/binary>>
+    end.
+
+%% @doc A URL fit to hand to a visitor's browser, or to print: its login left out.
+-spec without_login(binary()) -> binary().
+without_login(Url) ->
+    {Bare, _Login, _Sendable} = split_login(Url),
+    Bare.
 
 %% @doc `oauth_request/3' POSTing a JSON body, `/oauth/register''s. With no
 %% content-type header among them, `whole/1' sends the body as JSON.
@@ -590,8 +636,8 @@ backoff(_Error, Attempt) ->
 failure(#{status := Status, headers := Headers} = Result) ->
     internetdata_error:from_response(Status, Headers, maps:get(body, Result, <<>>)).
 
-api_request(#{base_url := BaseUrl, timeout_ms := TimeoutMs} = Client, Path, Query) ->
-    Url = <<BaseUrl/binary, Path/binary, (query_string(Query))/binary>>,
+api_request(#{timeout_ms := TimeoutMs} = Client, Path, Query) ->
+    Url = <<(base_url(Client))/binary, Path/binary, (query_string(Query))/binary>>,
     #{method => get, url => Url, headers => headers(Client), timeout_ms => TimeoutMs}.
 
 transfer_request(#{timeout_ms := TimeoutMs, user_agent := Agent}, Url) ->

@@ -58,7 +58,9 @@
 -define(LOOKUP, {whole, lookup_shape()}).
 
 -opaque client() :: #{
+    %% Never holds a login: `login' does, as a fun, so that printing the client shows neither.
     base_url := binary(),
+    login => fun(() -> binary()) | undefined,
     %% A fun, so that printing the client never shows the key.
     api_key := fun(() -> binary()) | undefined,
     cache := internetdata_cache:cache() | undefined,
@@ -131,7 +133,11 @@ new() ->
 %%
 %% `base_url' defaults to `https://api.internetdata.io', where every call but the
 %% `oauth_*' ones goes. Those go to the apex it sits under, `api.' dropped and
-%% `api-<env>.' becoming `<env>.', and to any other base URL as given.
+%% `api-<env>.' becoming `<env>.', and to any other base URL as given. A login in it
+%% (`https://user:password@host') goes with each request, and is left out of a
+%% printed client and of {@link oauth_authorization_url/5}'s link. One the default
+%% transport cannot send (holding a space or a `/' written as is, say) raises
+%% `{badarg, {base_url, unsendable_login}}' here, without showing it.
 %%
 %% `timeout_ms' is milliseconds from 1 to 4294967295, or `infinity' for no bound,
 %% `retries' an integer of 0 or more, `concurrency' an integer of 1 or more, and
@@ -163,12 +169,14 @@ new(Options) ->
     CacheOptions = maps:get(cache, Options, #{}),
     check_cache(CacheOptions),
     Key = api_key(Options),
+    {BaseUrl, Login} = base_url(Options),
     case maps:is_key(http, Options) of
         false -> internetdata_http:ensure_ready();
         true -> ok
     end,
     #{
-        base_url => trim_slashes(bin(maps:get(base_url, Options, ?DEFAULT_BASE_URL))),
+        base_url => BaseUrl,
+        login => Login,
         api_key => Key,
         cache => cache(CacheOptions),
         concurrency => Concurrency,
@@ -1540,6 +1548,25 @@ api_key(Options) ->
                 {<<>>, _} -> undefined;
                 {_, false} -> internetdata_key:wrap(Trimmed);
                 {_, true} -> erlang:error({badarg, {api_key, control_character}})
+            end
+    end.
+
+%% The base URL apart from its login, which is held as the key is. A login httpc cannot send
+%% would fail every call, so it is refused here, without the URL.
+base_url(Options) ->
+    Url = try
+        trim_slashes(bin(maps:get(base_url, Options, ?DEFAULT_BASE_URL)))
+    catch
+        %% The stack of a failed conversion holds the URL, and so any login.
+        error:_ -> erlang:error({badarg, {base_url, not_text}})
+    end,
+    case internetdata_http:split_login(Url) of
+        {Bare, undefined, _} ->
+            {Bare, undefined};
+        {Bare, Login, Sendable} ->
+            case Sendable orelse maps:is_key(http, Options) of
+                true -> {Bare, internetdata_key:wrap(Login)};
+                false -> erlang:error({badarg, {base_url, unsendable_login}})
             end
     end.
 
