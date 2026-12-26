@@ -211,7 +211,8 @@ lookup(Client, Ip) ->
 %% bogon is answered locally and never reaches the network. Everything else is
 %% served, then cached for this client alone. Text that is no IP address is a
 %% `bad_request' with nothing sent, and its message names {@link lookup_asn/2}
-%% and {@link lookup_domain/2}, which look an AS and a domain up.
+%% and {@link lookup_domain/2}, which look an AS and a domain up, and never
+%% holds the text.
 %%
 %% `Options' overrides the client's `retries' and `timeout_ms' for this call
 %% alone. `timeout_ms' bounds each attempt, so a retried call can take longer in
@@ -248,7 +249,7 @@ lookup(Client, Ip, Options) ->
         %% Judged, cached and sent as the address it carries.
         Addr = carried(address(Ip)),
         case {is_address(Addr), internetdata_bogon:is_bogon(Addr)} of
-            {false, _} -> not_an_address(Addr);
+            {false, _} -> not_an_address();
             {true, true} -> {ok, internetdata_result:bogon(Addr)};
             {true, false} -> capped(served(Client, Addr, agent(Options), Options))
         end
@@ -959,7 +960,7 @@ batch(Client, Unique, Agents, Options, Concurrency) ->
             miss -> {Acc, [Ip | Rest]};
             %% No JSON body can carry it, and it is no address: its own error, never
             %% the error of the addresses sent beside it.
-            false -> {Acc#{Ip => not_an_address(utf8(Ip))}, Rest}
+            false -> {Acc#{Ip => not_an_address()}, Rest}
         end
     end, {#{}, []}, Unique),
     maps:merge(Answered, rounds(Client, lists:reverse(Pending), Agents, Options, Concurrency, #{})).
@@ -1573,9 +1574,9 @@ is_address(Addr) ->
         {error, _} -> false
     end.
 
-not_an_address(Text) ->
-    refused(<<"'", Text/binary, "' is not an IP address: look up an AS with lookup_asn, and a domain with "
-              "lookup_domain">>).
+%% The text stays out of the message, which a visitor may have written into a forwarded header.
+not_an_address() ->
+    refused(<<"not an IP address: look up an AS with lookup_asn, and a domain with lookup_domain">>).
 
 %% A tuple that is no address raises `badarg' naming it, as a malformed option
 %% does in `new/1'.

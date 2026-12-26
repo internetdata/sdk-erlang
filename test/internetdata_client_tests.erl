@@ -1398,8 +1398,7 @@ a_lookup_refuses_text_that_is_no_ip_address_before_sending_it_test() ->
 
     [begin
          {error, #{kind := Kind, retryable := Retryable, message := Message}} = internetdata:lookup(Client, Text),
-         Said = iolist_to_binary(["'", Text, "' is not an IP address: look up an AS with lookup_asn, and a domain "
-                                  "with lookup_domain"]),
+         Said = <<"not an IP address: look up an AS with lookup_asn, and a domain with lookup_domain">>,
          ?assertEqual({Text, bad_request, false, Said}, {Text, Kind, Retryable, Message})
      end || Text <- [<<"example.com">>, <<"AS9009">>, <<"9009">>, "9009", <<>>, <<"1.2.3">>, <<"8.8.8.888">>,
                      <<"1.1.1.1/24">>, <<" 1.1.1.1">>, <<"notanip">>, <<255, 0>>]],
