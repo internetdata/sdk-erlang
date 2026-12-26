@@ -330,14 +330,17 @@ apex(BaseUrl) ->
 
 %% @doc Take the login (`user:password@') off a base URL, so a client keeps it apart from the URL
 %% it prints. `Sendable' says whether httpc can send it: with a login it cannot, such as one
-%% holding a space or a `/' written as is, every call fails.
+%% holding a space, every call fails.
 -spec split_login(binary()) -> {binary(), binary() | undefined, Sendable :: boolean()}.
 split_login(Url) ->
-    case uri_string:parse(Url) of
+    %% Raises on bytes that are no UTF-8, with the URL, and so any login, in the stack.
+    Read = try uri_string:parse(Url) catch _:_ -> unreadable end,
+    case Read of
         #{scheme := Scheme} = Parsed ->
             case {lists:member(string:lowercase(Scheme), [<<"http">>, <<"https">>]), Parsed} of
                 {true, #{userinfo := Login}} ->
-                    {iolist_to_binary(string:replace(Url, <<Login/binary, "@">>, <<>>)), Login, true};
+                    Bare = iolist_to_binary(string:replace(Url, <<Login/binary, "@">>, <<>>)),
+                    {Bare, Login, sendable(Url, Login)};
                 {true, _} ->
                     {Url, undefined, true};
                 {false, _} ->
@@ -345,6 +348,17 @@ split_login(Url) ->
             end;
         _ ->
             unsendable(Url)
+    end.
+
+%% httpc normalizes a URL before reading it, which refuses a broken percent escape a plain parse
+%% takes, and then decodes the login to bytes: one that decodes to anything else crashes its
+%% handler, with the login in the crash report.
+sendable(Url, Login) ->
+    try
+        #{} = uri_string:normalize(Url, [return_map]),
+        lists:all(fun(C) -> C =< 255 end, unicode:characters_to_list(uri_string:percent_decode(Login)))
+    catch
+        _:_ -> false
     end.
 
 %% Whatever stands before the last `@' is taken for the login.

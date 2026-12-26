@@ -55,7 +55,17 @@ a_login_the_transport_cannot_send_is_refused_without_printing_it_test_() ->
                       <<"http://user:s3cret@pw@example.com">>, <<"http://user:s3cret#pw@example.com">>,
                       <<"http://user:s3cret?pw@example.com">>, <<"http://user:s3cret%zz@example.com">>,
                       <<"ftp://user:s3cret@example.com">>, <<"user:s3cret@example.com">>,
-                      <<"//user:s3cret@example.com">>]].
+                      <<"//user:s3cret@example.com">>, <<"http://us", 233, "r:s3cret@example.com">>,
+                      <<"http://user:s3cret%E9@example.com">>, <<"http://user:s3cret%E2%82%AC@example.com">>]].
+
+a_login_holding_a_percent_escape_httpc_decodes_is_taken_test() ->
+    Client = internetdata:new(#{base_url => <<"http://us%40er:s3cret%C3%A9@example.com">>, cache => false}),
+    ?assertEqual(<<"http://example.com">>, maps:get(base_url, Client)).
+
+a_middleware_given_such_a_base_url_answers_an_error_without_it_test() ->
+    Got = internetdata_middleware:new(#{base_url => <<"http://user:s3cret pw@example.com">>}),
+    ?assertMatch({error, {bad_option, base_url, unsendable_login, _}}, Got),
+    ?assertEqual(nomatch, binary:match(printed(Got), <<"s3cret">>)).
 
 a_base_url_that_is_no_text_is_refused_without_printing_it_test() ->
     Raised = try internetdata:new(#{base_url => "http://user:s3cret" ++ [8364] ++ "@example.com"}) of
