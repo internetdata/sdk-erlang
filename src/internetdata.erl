@@ -1064,7 +1064,8 @@ lookup_chunk(Client, Chunk, Agents, Options) ->
         {ok, Answer} ->
             Results = object(maps:get(<<"results">>, Answer, #{})),
             Errors = object(maps:get(<<"errors">>, Answer, #{})),
-            maps:from_list([{Ip, batch_answer(Ip, Results, Errors)} || Ip <- Chunk]);
+            Shape = lookup_shape(),
+            maps:from_list([{Ip, batch_answer(Ip, Shape, Results, Errors)} || Ip <- Chunk]);
         {error, Error} ->
             maps:from_list([{Ip, {error, Error}} || Ip <- Chunk])
     end.
@@ -1086,10 +1087,10 @@ utf8(Text) ->
 %% Every address lands in exactly one of `results' and `errors'; an address in
 %% neither is the server breaking its own contract, and is reported as such
 %% rather than lost.
-batch_answer(Ip, Results, Errors) ->
+batch_answer(Ip, Shape, Results, Errors) ->
     case {Results, Errors} of
         {#{Ip := Served}, _} when is_map(Served) ->
-            case internetdata_http:conforms(lookup_shape(), Served) of
+            case internetdata_http:conforms(Shape, Served) of
                 ok -> {ok, internetdata_result:from_wire(Served)};
                 {error, Message} ->
                     {error, #{kind => server_error, retryable => false, status => 200, message => Message}}
@@ -1146,11 +1147,11 @@ download() ->
               {<<"client_ip">>, string, false}, {<<"user_agent">>, string, false},
               {<<"created">>, date_time, true}]}.
 
-%% The lookup answers' shapes, by the same rule. A detail is `{}' under a false
-%% flag, and the spec requires none of its members; a plan's own members are
-%% optional within the objects every answer carries, which are always whole.
-%% `plan' marks the eight flags, the AS's `type', and an address's `company' and `abuse', which
-%% only a paid plan carries: absent, never null.
+%% The lookup answers' shapes. A detail is `{}' under a false flag, and the spec
+%% requires none of its members; a plan's own members are optional within the
+%% objects every answer carries, which are always whole. A member the API leaves
+%% out is never null: `never_null/1' holds each optional one to that, bar those
+%% marked `nullable', a place's two coordinates.
 %% Every seen day is a `date' (spec 2026.11.23) but three that may be empty:
 %% `pubproxy.last_usable', `bittorrent.last_reachable' and a domain's `web.last_seen'.
 lookup_shape() ->
@@ -1164,8 +1165,8 @@ lookup_shape() ->
                          {<<"first_seen">>, date, false}, {<<"last_seen">>, date, false},
                          {<<"confidence">>, string, false}]},
     Place = {object, [{<<"category">>, string, false}, {<<"name">>, string, false},
-                      {<<"brand">>, string, false}, {<<"latitude">>, number, false},
-                      {<<"longitude">>, number, false}, {<<"city">>, string, false},
+                      {<<"brand">>, string, false}, {<<"latitude">>, number, nullable},
+                      {<<"longitude">>, number, nullable}, {<<"city">>, string, false},
                       {<<"country">>, string, false}, {<<"iata">>, string, false},
                       {<<"confidence">>, string, false}]},
     Pubproxy = {object, [{<<"entry">>, boolean, false}, {<<"exit">>, boolean, false},
@@ -1234,7 +1235,8 @@ lookup_shape() ->
                        {<<"abuse_email">>, string, true}]},
     %% `reverse_ip' has the shape of the `hosted_domains' it replaces, which is served beside it.
     Hosted = {object, [{<<"total">>, integer, true}, {<<"domains">>, {list, string}, false}]},
-    {object, [{<<"ip">>, string, true}, {<<"is_bogon">>, boolean, true}, {<<"is_vpn">>, boolean, false},
+    never_null({object, [{<<"ip">>, string, true}, {<<"is_bogon">>, boolean, true},
+              {<<"is_vpn">>, boolean, false},
               {<<"is_tor">>, boolean, true}, {<<"is_relay">>, boolean, true},
               {<<"is_resproxy">>, boolean, false}, {<<"is_dcproxy">>, boolean, false},
               {<<"is_mobproxy">>, boolean, false}, {<<"is_ispproxy">>, boolean, false},
@@ -1256,7 +1258,7 @@ lookup_shape() ->
               {<<"hostname">>, string, true}, {<<"abuse">>, Abuse, plan}, {<<"whois">>, Whois, false},
               {<<"rwhois">>, Rwhois, false}, {<<"hosted_domains">>, Hosted, false},
               {<<"reverse_ip">>, Hosted, false}, {<<"user_agent">>, UserAgent, false},
-              {<<"cap_reached">>, boolean, false}]}.
+              {<<"cap_reached">>, boolean, false}]}).
 
 asn_shape() ->
     %% `reverse_asn' has the shape of the `hosted_domains' it replaces, which is served beside it.
@@ -1265,7 +1267,8 @@ asn_shape() ->
                        {<<"rpki_status">>, string, true}, {<<"first_seen">>, date, true},
                        {<<"country">>, string, true}, {<<"size">>, integer, true},
                        {<<"other_origins">>, {list, integer}, true}]},
-    {object, [{<<"asn">>, integer, true}, {<<"name">>, string, true}, {<<"country">>, string, true},
+    never_null({object, [{<<"asn">>, integer, true}, {<<"name">>, string, true},
+              {<<"country">>, string, true},
               {<<"registry">>, string, true}, {<<"allocated">>, string, true}, {<<"domain">>, string, true},
               {<<"type">>, string, false}, {<<"num_ips">>, integer, false},
               {<<"num_prefixes4">>, integer, false}, {<<"num_prefixes6">>, integer, false},
@@ -1277,7 +1280,7 @@ asn_shape() ->
               {<<"peers">>, {list, integer}, false}, {<<"num_downstreams">>, integer, false},
               {<<"downstreams">>, {list, integer}, false},
               {<<"hosted_domains">>, Hosted, false}, {<<"reverse_asn">>, Hosted, false},
-              {<<"cap_reached">>, boolean, false}]}.
+              {<<"cap_reached">>, boolean, false}]}).
 
 domain_shape() ->
     Address = {object, [{<<"ip">>, string, true}, {<<"last_seen">>, date, true}]},
@@ -1307,7 +1310,7 @@ domain_shape() ->
     Referrers = {object, [{<<"total">>, integer, true}, {<<"domains">>, {list, string}, true}]},
     Company = {object, [{<<"name">>, string, true}, {<<"domain">>, string, true}, {<<"type">>, string, true},
                         {<<"country">>, string, true}]},
-    {object, [{<<"domain">>, string, true}, {<<"is_registered">>, boolean, true},
+    never_null({object, [{<<"domain">>, string, true}, {<<"is_registered">>, boolean, true},
               {<<"is_disposable">>, boolean, false}, {<<"has_a">>, boolean, true},
               {<<"has_aaaa">>, boolean, true}, {<<"has_mx">>, boolean, true}, {<<"has_ns">>, boolean, true},
               {<<"has_cname">>, boolean, true}, {<<"dns">>, Dns, false}, {<<"hosting">>, {list, Host}, false},
@@ -1317,7 +1320,7 @@ domain_shape() ->
               %% `reverse_ip' has the shape of the `cohosted_domains' it replaces, which is served beside it.
               {<<"reverse_ip">>, Cohosted, false}, {<<"reverse_ns">>, Referrers, false},
               {<<"reverse_mx">>, Referrers, false}, {<<"company">>, Company, false},
-              {<<"cap_reached">>, boolean, false}]}.
+              {<<"cap_reached">>, boolean, false}]}).
 
 %% An address answer's `asn', which a domain answer's `hosting' carries for each
 %% of its addresses. Its `type' is a paid plan's.
@@ -1325,6 +1328,21 @@ asn_member_shape() ->
     {object, [{<<"asn">>, integer, true}, {<<"name">>, string, true}, {<<"domain">>, string, true},
               {<<"type">>, string, plan}, {<<"prefix">>, string, true},
               {<<"country">>, string, true}, {<<"rpki_status">>, string, true}]}.
+
+%% A lookup answer's shape with each optional member held to `plan', absent and never
+%% null: a null would read as a member the plan does not include, or as an empty one.
+never_null({object, Members}) ->
+    {object, [{Key, never_null(Shape), held(Required)} || {Key, Shape, Required} <- Members]};
+never_null({list, Shape}) ->
+    {list, never_null(Shape)};
+never_null({map_of, Shape}) ->
+    {map_of, never_null(Shape)};
+never_null(Shape) ->
+    Shape.
+
+held(true) -> true;
+held(nullable) -> false;
+held(_Optional) -> plan.
 
 entitlement_shape() ->
     Apikey = {object, [{<<"id">>, string, true}, {<<"expires">>, date_time, false},

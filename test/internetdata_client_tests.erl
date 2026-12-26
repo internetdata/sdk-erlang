@@ -730,6 +730,48 @@ nullable_and_optional_members_stay_an_answer_test() ->
     ?assertEqual(3, internetdata_stub:calls(Stub)),
     internetdata_stub:stop(Stub).
 
+%% The API leaves a member out where there is nothing to say and never sends it as null, so a
+%% null anywhere in a lookup answer is refused, a place's two coordinates apart: each would read
+%% as a member the plan does not include, or as an empty one.
+a_null_anywhere_in_a_lookup_answer_but_a_places_point_is_a_retried_server_error_test_() ->
+    Seen = <<"2026-11-13">>,
+    Address = (lookup_ok())#{<<"bot">> => #{<<"provider">> => <<"p">>, <<"agents">> => [<<"a">>],
+                                            <<"verified">> => true, <<"first_seen">> => Seen},
+                             <<"user_agent">> => #{<<"agent">> => <<"a">>, <<"kind">> => <<"k">>,
+                                                   <<"verdict">> => <<"verified">>}},
+    Lookups = lookup_calls(),
+    [{lists:flatten(io_lib:format("~s ~ts", [Path, lists:join(".", [segment(S) || S <- At])])), fun() ->
+        Body = iolist_to_binary(json:encode(Wire)),
+        case At of
+            [<<"place">>, Point] when Point =:= <<"latitude">>; Point =:= <<"longitude">> ->
+                Stub = internetdata_stub:start(#{Path => #{raw => Body}}),
+                ?assertMatch({ok, _}, (maps:get(Path, Lookups))(client(Stub))),
+                internetdata_stub:stop(Stub);
+            _ ->
+                assert_unreadable(Path, Body, maps:get(Path, Lookups))
+        end
+     end} || {Path, Answer} <- [{<<"/1.1.1.1">>, Address}, {<<"/asn/9009">>, asn_ok()},
+                                {<<"/domain/example.com">>, domain_ok()}],
+             {At, Wire} <- nulled(Answer)].
+
+%% Every copy of an answer with one value in it replaced by null, with the path to that value.
+nulled(Map) when is_map(Map) ->
+    [{[Key], Map#{Key := null}} || Key <- maps:keys(Map)]
+        ++ [{[Key | At], Map#{Key := Copy}} || {Key, Value} <- maps:to_list(Map), {At, Copy} <- nulled(Value)];
+nulled(List) when is_list(List) ->
+    [{[N], replaced(List, N, null)} || N <- lists:seq(1, length(List))]
+        ++ [{[N | At], replaced(List, N, Copy)} || {N, Value} <- lists:enumerate(List),
+                                                  {At, Copy} <- nulled(Value)];
+nulled(_Value) ->
+    [].
+
+replaced(List, N, Value) ->
+    {Before, [_ | After]} = lists:split(N - 1, List),
+    Before ++ [Value | After].
+
+segment(N) when is_integer(N) -> integer_to_binary(N - 1);
+segment(Key) -> Key.
+
 assert_unreadable(Path, Body, Call) ->
     Stub = internetdata_stub:start(#{Path => #{raw => Body}}),
     Client = internetdata:new(#{api_key => <<"k">>, retries => 1, http => internetdata_stub:http(Stub)}),
@@ -1900,11 +1942,13 @@ a_batch_entry_of_the_wrong_shape_fails_that_address_alone_test() ->
     Body = iolist_to_binary(json:encode(#{<<"results">> => #{
         <<"1.1.1.1">> => (internetdata_stub:answer(<<"1.1.1.1">>))#{<<"dcproxy">> => #{<<"hits">> => <<"3">>}},
         <<"8.8.8.8">> => maps:remove(<<"location">>, internetdata_stub:answer(<<"8.8.8.8">>)),
+        <<"8.8.4.4">> => (internetdata_stub:answer(<<"8.8.4.4">>))#{<<"is_vpn">> => true, <<"vpn">> => null},
         <<"9.9.9.9">> => Good}})),
     Http = fun(_) -> counters:add(Sent, 1, 1), {ok, #{status => 200, headers => [], body => Body}} end,
     Client = internetdata:new(#{api_key => <<"k">>, retries => 2, http => Http, cache => false}),
-    Answers = internetdata:lookup_batch(Client, [<<"1.1.1.1">>, <<"8.8.8.8">>, <<"9.9.9.9">>]),
+    Answers = internetdata:lookup_batch(Client, [<<"1.1.1.1">>, <<"8.8.8.8">>, <<"8.8.4.4">>, <<"9.9.9.9">>]),
     ?assertEqual(1, counters:get(Sent, 1)),
+    ?assertMatch({error, #{kind := server_error, status := 200}}, maps:get(<<"8.8.4.4">>, Answers)),
     ?assertMatch({error, #{kind := server_error, status := 200}}, maps:get(<<"1.1.1.1">>, Answers)),
     ?assertMatch({error, #{kind := server_error, status := 200}}, maps:get(<<"8.8.8.8">>, Answers)),
     ?assertMatch({ok, #{ip := <<"9.9.9.9">>}}, maps:get(<<"9.9.9.9">>, Answers)).

@@ -54,8 +54,9 @@
 %% {wire name, shape, required}: a required one must be present and not null,
 %% while an optional one may be absent or null, and either is checked when it
 %% is there. A member the spec marks nullable is optional here, which is how a
-%% null `bytes' on a refused download stays an answer. `plan' is a member only
-%% some plans answer: it may be absent, but never null. `date' is RFC 3339's
+%% null `bytes' on a refused download stays an answer. `plan' marks a member that
+%% may be absent but is never null: every optional one of a lookup answer but a
+%% place's two coordinates. `date' is RFC 3339's
 %% full-date and `date_time' its date-time with a zone, each on a day and at a
 %% time that exist. `number' is JSON's, an integer or a float.
 -type shape() :: string | integer | number | boolean | object | date | date_time
