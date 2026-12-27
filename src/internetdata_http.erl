@@ -72,7 +72,8 @@
 -define(PROFILE, internetdata_httpc).
 %% The name httpc registers that profile's manager under.
 -define(MANAGER, httpc_internetdata_httpc).
-%% Set once this library has started the profile, rather than found it running.
+%% Whether this library started the profile, rather than found it running. Unset after a hot
+%% upgrade from 2.10.0 or older, which kept no record: its clients still get the profile back.
 -define(OWN_PROFILE, {?MODULE, own_profile}).
 %% How many idle connections to one host are kept for the next request. Past it a
 %% request opens a connection of its own and closes it, so none ever waits.
@@ -107,7 +108,7 @@ ensure_ready() ->
 %% where the application started the profile itself: a new one would lack its proxy, so the
 %% request would leave without it.
 restore_profile() ->
-    case whereis(?MANAGER) =:= undefined andalso persistent_term:get(?OWN_PROFILE, false)
+    case whereis(?MANAGER) =:= undefined andalso persistent_term:get(?OWN_PROFILE, true)
          andalso whereis(httpc_profile_sup) =/= undefined of
         true -> start_profile();
         false -> ok
@@ -116,7 +117,8 @@ restore_profile() ->
 start_profile() ->
     case inets:start(httpc, [{profile, ?PROFILE}]) of
         {ok, _} -> persistent_term:put(?OWN_PROFILE, true);
-        {error, {already_started, _}} -> ok
+        {error, {already_started, _}} ->
+            persistent_term:put(?OWN_PROFILE, persistent_term:get(?OWN_PROFILE, false))
     end,
     %% `all', since inets older than the cap refuses to be asked for it by name.
     {ok, Held} = httpc:get_options(all, ?PROFILE),

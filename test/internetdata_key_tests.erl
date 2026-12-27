@@ -151,6 +151,26 @@ a_client_kept_across_a_restart_of_inets_looks_up_again_test_() ->
         end
     end}.
 
+%% A client built by 2.10.0 and kept across a hot upgrade has no record of who started the profile.
+a_client_kept_across_an_upgrade_and_a_restart_of_inets_looks_up_again_test_() ->
+    {timeout, 60, fun() ->
+        {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}]),
+        {ok, Port} = inet:port(Listener),
+        Self = self(),
+        spawn(fun() -> serve(Listener, Self) end),
+        Client = internetdata:new(#{api_key => ?KEY, cache => false, retries => 0,
+                                    base_url => "http://127.0.0.1:" ++ integer_to_list(Port)}),
+        _ = persistent_term:erase({internetdata_http, own_profile}),
+        ok = application:stop(inets),
+        {ok, _} = application:ensure_all_started(inets),
+        try
+            ?assertMatch({ok, #{ip := <<"45.83.91.1">>}}, internetdata:lookup(Client, <<"45.83.91.1">>))
+        after
+            ok = internetdata_http:ensure_ready(),
+            gen_tcp:close(Listener)
+        end
+    end}.
+
 %% A profile the application started may hold its proxy, which a restart of inets drops: the client
 %% does not start one without the proxy in the application's place.
 a_profile_the_application_started_is_not_started_again_for_it_test_() ->
