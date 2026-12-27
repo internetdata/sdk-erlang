@@ -138,7 +138,8 @@ new() ->
 %% the API key (none at all for a password holding a `:'), and is left out of a printed
 %% client and of {@link oauth_authorization_url/5}'s link. One the default transport
 %% cannot send (holding a space, say) raises `{badarg, {base_url, unsendable_login}}'
-%% here, without showing it.
+%% here, without showing it, and so does a port past 65535 as `{badarg, {base_url,
+%% port_out_of_range}}'.
 %%
 %% `timeout_ms' is milliseconds from 1 to 4294967295, or `infinity' for no bound,
 %% `retries' an integer of 0 or more, `concurrency' an integer of 1 or more, and
@@ -1566,14 +1567,18 @@ base_url(Options) ->
         %% The stack of a failed conversion holds the URL, and so any login.
         error:_ -> erlang:error({badarg, {base_url, not_text}})
     end,
-    case internetdata_http:split_login(Url) of
-        {Bare, undefined, _} ->
-            {Bare, undefined};
-        {Bare, Login, Sendable} ->
+    {Bare, Kept} = case internetdata_http:split_login(Url) of
+        {Plain, undefined, _} ->
+            {Plain, undefined};
+        {Plain, Login, Sendable} ->
             case Sendable orelse maps:is_key(http, Options) of
-                true -> {Bare, internetdata_key:wrap(Login)};
+                true -> {Plain, internetdata_key:wrap(Login)};
                 false -> erlang:error({badarg, {base_url, unsendable_login}})
             end
+    end,
+    case maps:is_key(http, Options) orelse internetdata_http:port_fits(Bare) of
+        true -> {Bare, Kept};
+        false -> erlang:error({badarg, {base_url, port_out_of_range}})
     end.
 
 %% Refused here without the value: the `function_clause' or `badarg' of converting one that

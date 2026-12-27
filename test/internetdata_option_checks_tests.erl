@@ -61,6 +61,27 @@ every_documented_middleware_option_value_still_builds_test_() ->
       ?_assertMatch({ok, _}, internetdata_middleware:new(#{client => client(), Name => V}))}
      || {Name, V} <- Good].
 
+%%% ------------------------------------------------------------------ the port
+
+a_base_url_with_a_port_past_65535_is_refused_without_printing_it_test_() ->
+    [{Base, fun() ->
+        Raised = try internetdata:new(#{base_url => Base}) of
+            _ -> built
+        catch
+            Class:Reason:Stack -> {Class, Reason, Stack}
+        end,
+        ?assertMatch({error, {badarg, {base_url, port_out_of_range}}, _}, Raised),
+        Got = internetdata_middleware:new(#{base_url => Base}),
+        ?assertMatch({error, {bad_option, base_url, port_out_of_range, <<_/binary>>}}, Got),
+        Printed = unicode:characters_to_binary(io_lib:format("~0p", [{Raised, Got}])),
+        ?assertEqual(nomatch, binary:match(Printed, <<"s3cret">>))
+     end} || Base <- ["http://s3cret.example.com:65536", "https://user:s3cret@s3cret.example.com:70000/x",
+                      "http://[::1]:070000/s3cret"]].
+
+the_last_port_there_is_still_builds_test() ->
+    Client = internetdata:new(#{base_url => "http://127.0.0.1:65535", cache => false}),
+    ?assertMatch(#{base_url := <<"http://127.0.0.1:65535">>}, Client).
+
 %%% ------------------------------------------------- a served user_agent verdict
 
 a_served_user_agent_that_is_no_verdict_is_a_retried_server_error_test_() ->
