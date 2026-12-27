@@ -415,7 +415,7 @@ classify(Core, Ip, Claim) ->
     end,
     case internetdata:lookup(maps:get(client, Core), Ip, Options) of
         {error, Error} ->
-            report_failure(Core, Error),
+            report_failure(Core, Ip, Error),
             {ok, withheld(Claim, #{
                 blocked => maps:get(fail_closed, Core),
                 ip => Ip,
@@ -435,13 +435,13 @@ classify(Core, Ip, Claim) ->
 %% wrong base URL stay until someone acts, so they are errors, and the rest pass by
 %% themselves. Any other `bad_request' is not logged, since a visitor can cause one. Of
 %% everyone failing at once, one process wins the minute and logs.
-report_failure(#{on_error := OnError, capped_log := Logged}, #{kind := quota_exceeded}) ->
+report_failure(#{on_error := OnError, capped_log := Logged}, _Ip, #{kind := quota_exceeded}) ->
     _ = due(Logged) andalso
         OnError(<<"a lookup failed with quota_exceeded: this key's or this address's quota is spent, "
                   "so requests carry no lookup result until it resets or its overage cap is "
                   "raised (logged at most once a minute)">>),
     ok;
-report_failure(#{on_error := OnError, refused_log := Logged} = Core, #{kind := Kind})
+report_failure(#{on_error := OnError, refused_log := Logged} = Core, _Ip, #{kind := Kind})
   when Kind =:= unauthorized; Kind =:= forbidden ->
     _ = due(Logged) andalso
         OnError(<<"a lookup raised ", (atom_to_binary(Kind))/binary, ": the API refused this API key, "
@@ -449,20 +449,21 @@ report_failure(#{on_error := OnError, refused_log := Logged} = Core, #{kind := K
                   ", with nothing attached. Set a key that works (logged at most once a minute).">>),
     ok;
 %% The API answers no address with a 404, so one says the base URL is wrong and nobody is being
-%% checked: an error, on the refused key's clock.
-report_failure(#{on_error := OnError, refused_log := Logged} = Core, #{kind := bad_request, status := 404}) ->
-    _ = due(Logged) andalso
+%% checked: an error, on the refused key's clock. Not for an address holding a zone, which is sent
+%% with it: free text a visitor may write, whose path a gateway may answer 404.
+report_failure(#{on_error := OnError, refused_log := Logged} = Core, Ip, #{kind := bad_request, status := 404}) ->
+    _ = binary:match(Ip, <<"%">>) =:= nomatch andalso due(Logged) andalso
         OnError(<<"a lookup raised bad_request: the API answered 404, which it never does for an address, "
                   "so check the base URL. This request was ", (outcome(Core))/binary,
                   " without being checked (logged at most once a minute).">>),
     ok;
-report_failure(#{on_warn := OnWarn, failed_log := Logged} = Core, #{kind := Kind})
+report_failure(#{on_warn := OnWarn, failed_log := Logged} = Core, _Ip, #{kind := Kind})
   when Kind =:= network; Kind =:= server_error; Kind =:= rate_limited ->
     _ = due(Logged) andalso
         OnWarn(<<"a lookup raised ", (atom_to_binary(Kind))/binary, ", so this request was ",
                  (outcome(Core))/binary, " without being checked (logged at most once a minute).">>),
     ok;
-report_failure(_Core, _Error) ->
+report_failure(_Core, _Ip, _Error) ->
     ok.
 
 outcome(#{fail_closed := true}) -> <<"refused">>;

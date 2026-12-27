@@ -74,6 +74,24 @@ a_failure_to_connect_is_told_as_a_warning_test() ->
     ?assertMatch([<<"a lookup raised network,", _/binary>>], seen(Warnings)),
     ?assertEqual([], seen(Errors)).
 
+%% A zone is free text a visitor may write into a header they are trusted with, and a gateway may
+%% answer the path it makes 404: that says nothing of the base URL.
+a_404_to_a_zoned_address_is_not_logged_test() ->
+    Test = self(),
+    Http = fun(#{url := Url}) ->
+        Test ! {sent, Url},
+        {ok, #{status => 404, headers => [], body => <<"404 page not found">>}}
+    end,
+    Selecting = fun(Ip) -> core_over(Http, #{ip_selector => fun(_) -> Ip end}) end,
+    {Errors, Warnings, Zoned} = Selecting(<<"2606:4700:4700::1111%x/y">>),
+    ?assertMatch(#{blocked := false, result := undefined, error := #{status := 404}}, evaluate(Zoned)),
+    receive {sent, Sent} -> ?assertNotEqual(nomatch, binary:match(Sent, <<"%25x%2Fy">>)) end,
+    ?assertEqual({[], []}, {seen(Errors), seen(Warnings)}),
+    {Told, _, Plain} = Selecting(<<"2606:4700:4700::1111">>),
+    evaluate(Plain),
+    receive {sent, _} -> ok end,
+    ?assertMatch([<<"a lookup raised bad_request: the API answered 404", _/binary>>], seen(Told)).
+
 %% A refused key, a passing failure and a spent quota each keep a minute of their own.
 each_kind_of_failure_has_a_minute_of_its_own_test() ->
     Stub = internetdata_stub:start(#{<<"45.83.91.1">> => #{status => 403, body => #{}},
