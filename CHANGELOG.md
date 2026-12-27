@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.10.1 - 2026-12-27
+
+### Fixes
+
+- Middleware: read four more crawlers' names ([`4d833c5`](https://github.com/internetdata/sdk-erlang/commit/4d833c5e463d3a6f9525320873fb47ea65f48e04))
+- Leave a profile your application started alone after inets restarts ([`9cbfe20`](https://github.com/internetdata/sdk-erlang/commit/9cbfe20640c261309a9695383c8ad53658549846))
+- Refuse a base URL or download link with a port past 65535 at once ([`3bed279`](https://github.com/internetdata/sdk-erlang/commit/3bed279e20d778477ef49c047f7a559b62c861a7))
+- Middleware: log nothing for a 404 to a zoned address ([`84058e4`](https://github.com/internetdata/sdk-erlang/commit/84058e4acb54010805b237ec192ab6480d83dad1))
+
 ## 2.10.0 - 2026-12-26
 
 ### Features
