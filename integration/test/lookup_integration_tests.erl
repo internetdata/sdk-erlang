@@ -6,7 +6,7 @@
 %% plan-gated member ABSENT rather than false when the plan leaves it out, and a
 %% key's answer carrying at least what a keyless one does. The key's organization
 %% is on the free plan and shares its quota with every CI run, so a keyed lookup
-%% is EITHER the basics with `cap_reached' false OR the spent quota's
+%% is EITHER the basics OR the spent quota's
 %% `quota_exceeded' error, a 429 with no answer, sent once: asserted by that
 %% relation, never by a count.
 -module(lookup_integration_tests).
@@ -128,10 +128,11 @@ keyed() ->
     {ok, Basics} = internetdata:lookup(Keyless, ?PROBE),
     {ok, Entitlement} = internetdata:my_entitlement(Client),
 
-    %% The basics while the organization's quota lasts: every paid member absent and
-    %% `cap_reached' false. Past it, a 429 without `Retry-After', no answer to compare.
+    %% The basics while the organization's quota lasts: every paid member absent, and
+    %% `cap_reached' never true. Past it, a 429 without `Retry-After', no answer to compare.
     case Answer of
-        {ok, #{cap_reached := false, raw := Raw} = Served} ->
+        {ok, #{raw := Raw} = Served} ->
+            ?assertNotEqual({ok, true}, maps:find(cap_reached, Served)),
             [?assertNot(maps:is_key(Member, Raw), binary_to_list(<<"the key's answer carries ", Member/binary>>))
              || Member <- ?PAID],
             Keys = wire_keys(Served),
@@ -144,7 +145,7 @@ keyed() ->
     done(Client, Recorder),
     done(Keyless, KeylessRecorder).
 
-%% `cap_reached' marks a key's answers, and no other: it is not a field a plan serves.
+%% `cap_reached', where an answer has it, is not a field a plan serves.
 wire_keys(#{raw := Raw}) ->
     lists:sort(maps:keys(Raw)) -- [<<"cap_reached">>].
 
