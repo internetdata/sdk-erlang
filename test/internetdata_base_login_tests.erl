@@ -85,6 +85,29 @@ an_at_sign_past_the_host_is_no_login_test() ->
     ?assertEqual(<<"https://proxy.example.com/a@b">>, maps:get(base_url, Client)),
     ?assertMatch({ok, <<"https://proxy.example.com/a@b/oauth/authorize?", _/binary>>}, sign_in_link(Client)).
 
+%% A custom transport takes any base URL, so an `@' in its path is no login, and a login with
+%% no scheme goes back where it was.
+an_unusual_base_url_keeps_its_host_test() ->
+    Http = fun(_) -> {error, x} end,
+    Bare = <<"user:s3cret@example.com//v1">>,
+    Login = internetdata:new(#{base_url => Bare, cache => false, http => Http}),
+    ?assertEqual(<<"example.com//v1">>, maps:get(base_url, Login)),
+    ?assertEqual(Bare, internetdata_http:base_url(Login)).
+
+an_at_sign_in_the_path_of_an_unreadable_url_moves_no_host_test_() ->
+    [{binary_to_list(Base), fun() ->
+        Client = internetdata:new(#{base_url => Base, cache => false, http => fun(_) -> {error, x} end}),
+        ?assertEqual(Base, maps:get(base_url, Client)),
+        ?assertEqual(Base, internetdata_http:base_url(Client)),
+        {ok, Link} = sign_in_link(Client),
+        ?assertEqual({0, byte_size(Base)}, binary:match(Link, Base)),
+        %% No login, so the default transport has nothing to refuse either.
+        internetdata:close(internetdata:new(#{base_url => Base, cache => false}))
+     end} || Base <- [<<"https://proxy.example.com/my team@corp">>,
+                      <<"https://proxy.example.com:8443/my team@corp">>,
+                      <<"https://[::1]:8443/my team@corp">>, <<"https://proxy.example.com?q=a b@corp">>,
+                      <<"localhost:8080/my team@corp">>]].
+
 %% With an API key, every API request carries that key alone: httpc would send the login as Basic
 %% in its place.
 a_login_with_a_key_sends_the_key_on_every_api_request_test_() ->
