@@ -2,6 +2,21 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.11.0 - 2026-12-28
+
+### Features
+
+- Say how a residential or mobile proxy matched ([`0a624b8`](https://github.com/internetdata/sdk-erlang/commit/0a624b838b407dd40d964e403b390b18ffa1754d))
+
+### Fixes
+
+- Keep your httpc profile's proxy across a second restart of inets ([`a6b91bc`](https://github.com/internetdata/sdk-erlang/commit/a6b91bc60a853da6e0ac376290e1a77d363cd778))
+- Keep a base URL's host when its path holds an @ ([`54154d8`](https://github.com/internetdata/sdk-erlang/commit/54154d8d06a73aed657f7893cb3f1b91fe891aae))
+- Refuse a download link that is no whole http(s) URL ([`7735400`](https://github.com/internetdata/sdk-erlang/commit/77354005d6bfbb9947a9697c2ca3226ea4fe547c))
+- Send the API key, not a base URL's login, on every API request ([`4c9cb4f`](https://github.com/internetdata/sdk-erlang/commit/4c9cb4fbcafbaa3dd277bbb606617590edc49722))
+- Keep over-long batch lines from failing the addresses sent with them ([`db0785b`](https://github.com/internetdata/sdk-erlang/commit/db0785bb08908f5980582374b25fa45267fbab44))
+- Middleware: recognize five more crawlers ([`ed1ce4c`](https://github.com/internetdata/sdk-erlang/commit/ed1ce4c0a39d2cbb0d9d0361ff8ff798d06672c7))
+
 ## 2.10.1 - 2026-12-27
 
 ### Fixes
