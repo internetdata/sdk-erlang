@@ -136,7 +136,10 @@
     kind := binary(),
     verdict := binary()
 }.
+%% `match' says how the address matched, `address' (this address itself) or `block' (another
+%% address in its IPv6 /64), on the residential and mobile proxy details only.
 -type proxy() :: #{
+    match => binary(),
     provider => binary(),
     provider_name => binary(),
     first_seen => binary(),
@@ -705,6 +708,7 @@ key(place, <<"coord_precision">>) -> coord_precision;
 key(user_agent, <<"agent">>) -> agent;
 key(user_agent, <<"kind">>) -> kind;
 key(user_agent, <<"verdict">>) -> verdict;
+key(proxy, <<"match">>) -> match;
 key(proxy, <<"provider">>) -> provider;
 key(proxy, <<"provider_name">>) -> provider_name;
 key(proxy, <<"first_seen">>) -> first_seen;

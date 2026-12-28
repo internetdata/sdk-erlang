@@ -417,8 +417,8 @@ vocabulary_values_come_back_as_served_test_() ->
     [{binary_to_list(Name), fun() -> assert_vocabulary(Case) end}
      || #{<<"name">> := Name} = Case <- maps:get(<<"cases">>, corpus(<<"vocabulary">>))].
 
-assert_vocabulary(#{<<"call">> := Call, <<"answer">> := Answer, <<"expect">> := Expect}) ->
-    {Path, Envelope, Run} = vocabulary_call(Call),
+assert_vocabulary(#{<<"call">> := Call, <<"answer">> := Answer, <<"expect">> := Expect} = Case) ->
+    {Path, Envelope, Run} = vocabulary_call(Call, Case),
     Stub = internetdata_stub:start(#{Path => #{body => Answer}}),
     Client = client(Stub, #{}),
     {ok, Result} = Run(Client),
@@ -431,12 +431,24 @@ assert_vocabulary(#{<<"call">> := Call, <<"answer">> := Answer, <<"expect">> := 
     end, Expect),
     internetdata_stub:stop(Stub).
 
-vocabulary_call(<<"myEntitlement">>) ->
+vocabulary_call(<<"lookup">>, #{<<"target">> := Ip}) ->
+    {Ip, none, fun(Client) -> internetdata:lookup(Client, Ip) end};
+vocabulary_call(<<"myEntitlement">>, _Case) ->
     {<<"/api/v1/entitlement">>, none, fun internetdata:my_entitlement/1};
-vocabulary_call(<<"listDatabases">>) ->
+vocabulary_call(<<"listDatabases">>, _Case) ->
     {?LIST_PATH, <<"databases">>, fun internetdata:database_list/1};
-vocabulary_call(<<"listDownloads">>) ->
+vocabulary_call(<<"listDownloads">>, _Case) ->
     {<<"/api/v2/database/downloads">>, <<"downloads">>, fun internetdata:database_downloads/1}.
+
+a_proxy_match_of_the_wrong_type_is_refused_test_() ->
+    [{lists:flatten(io_lib:format("~s ~0p", [Detail, Match])), fun() ->
+        Ip = <<"8.8.4.4">>,
+        Answer = (internetdata_stub:answer(Ip))#{Detail => #{<<"match">> => Match}},
+        Stub = internetdata_stub:start(#{Ip => #{body => Answer}}),
+        ?assertMatch({error, #{kind := server_error, status := 200}},
+                     internetdata:lookup(client(Stub, #{retries => 0}), Ip)),
+        internetdata_stub:stop(Stub)
+     end} || Detail <- [<<"resproxy">>, <<"mobproxy">>], Match <- [null, 7]].
 
 %% A list is indexed from 0, as the corpus writes it; a map is read by the
 %% member's atom, since every documented member decodes to one.

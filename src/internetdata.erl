@@ -1172,7 +1172,8 @@ download() ->
 lookup_shape() ->
     Class = {object, [{<<"provider">>, string, false}, {<<"provider_name">>, string, false},
                       {<<"confidence">>, string, false}, {<<"last_seen">>, date, false}]},
-    Proxy = {object, [{<<"provider">>, string, false}, {<<"provider_name">>, string, false},
+    Proxy = {object, [{<<"match">>, string, false},
+                      {<<"provider">>, string, false}, {<<"provider_name">>, string, false},
                       {<<"first_seen">>, date, false}, {<<"last_seen">>, date, false},
                       {<<"hits">>, integer, false}, {<<"hits_days_pct">>, integer, false},
                       {<<"providers_num">>, integer, false}]},
