@@ -193,6 +193,44 @@ a_profile_the_application_started_is_not_started_again_for_it_test_() ->
         end
     end}.
 
+%% An application may also start the profile after a restart of inets, in place of the one this
+%% library started. That one is its own, so the next restart is no reason to start another, which
+%% would send the request without the application's proxy.
+a_profile_the_application_took_over_is_not_started_again_without_its_proxy_test_() ->
+    {timeout, 60, fun() ->
+        {ok, Origin} = gen_tcp:listen(0, [binary, {active, false}]),
+        {ok, OriginPort} = inet:port(Origin),
+        {ok, Proxy} = gen_tcp:listen(0, [binary, {active, false}]),
+        {ok, ProxyPort} = inet:port(Proxy),
+        Self = self(),
+        spawn(fun() -> serve(Proxy, Self) end),
+        ok = application:stop(inets),
+        {ok, _} = application:ensure_all_started(inets),
+        _ = [persistent_term:erase({internetdata_http, Key}) || Key <- [own_profile, seen_profile]],
+        %% The library starts the profile.
+        Client = internetdata:new(#{api_key => ?KEY, cache => false, retries => 0,
+                                    base_url => "http://127.0.0.1:" ++ integer_to_list(OriginPort)}),
+        ok = application:stop(inets),
+        {ok, _} = application:ensure_all_started(inets),
+        {ok, _} = inets:start(httpc, [{profile, internetdata_httpc}]),
+        ok = httpc:set_options([{proxy, {{"127.0.0.1", ProxyPort}, []}}], internetdata_httpc),
+        try
+            ?assertMatch({ok, _}, internetdata:lookup(Client, <<"45.83.91.1">>)),
+            ok = application:stop(inets),
+            {ok, _} = application:ensure_all_started(inets),
+            ?assertEqual({error, #{kind => network, retryable => true, message => <<"{httpc_failed,noproc}">>}},
+                         internetdata:lookup(Client, <<"45.83.91.1">>)),
+            ?assertEqual(undefined, whereis(httpc_internetdata_httpc)),
+            %% Nothing reached the origin but by the proxy.
+            ?assertEqual({error, timeout}, gen_tcp:accept(Origin, 200))
+        after
+            _ = inets:stop(httpc, internetdata_httpc),
+            ok = internetdata_http:ensure_ready(),
+            gen_tcp:close(Origin),
+            gen_tcp:close(Proxy)
+        end
+    end}.
+
 %% httpc's connection handler crashes on this `Retry-After' and answers the stack it crashed with,
 %% whose top frame holds the arguments of the call that failed: after another crash, the request.
 a_crash_in_httpc_is_named_without_its_stack_test_() ->

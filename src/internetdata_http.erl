@@ -72,9 +72,14 @@
 -define(PROFILE, internetdata_httpc).
 %% The name httpc registers that profile's manager under.
 -define(MANAGER, httpc_internetdata_httpc).
-%% Whether this library started the profile, rather than found it running. Unset after a hot
-%% upgrade from 2.10.0 or older, which kept no record: its clients still get the profile back.
+%% The run of inets, as its profile supervisor, in which this library last started the profile, or
+%% `false' where it found one running and never started one. Unset after a hot upgrade from 2.10.0
+%% or older, which kept no record, and `true' or `false' after one from 2.10.1: unset and `true'
+%% are taken as this library's own.
 -define(OWN_PROFILE, {?MODULE, own_profile}).
+%% The run of inets in which a profile was last found running: another than the one above once the
+%% application has started the profile itself after a restart.
+-define(SEEN_PROFILE, {?MODULE, seen_profile}).
 %% How many idle connections to one host are kept for the next request. Past it a
 %% request opens a connection of its own and closes it, so none ever waits.
 -define(IDLE_CONNECTIONS, 64).
@@ -105,20 +110,40 @@ ensure_ready() ->
 
 %% inets stopped and started again comes back without the profile, and a client that outlives the
 %% restart never calls `new/1', which started it. While inets is stopped this starts nothing. Nor
-%% where the application started the profile itself: a new one would lack its proxy, so the
-%% request would leave without it.
+%% where the application started the profile itself, before this library or in its place after a
+%% restart: a new one would lack its proxy, so the request would leave without it.
 restore_profile() ->
-    case whereis(?MANAGER) =:= undefined andalso persistent_term:get(?OWN_PROFILE, true)
-         andalso whereis(httpc_profile_sup) =/= undefined of
-        true -> start_profile();
-        false -> ok
+    Inets = whereis(httpc_profile_sup),
+    case whereis(?MANAGER) of
+        undefined ->
+            case Inets =/= undefined andalso ours() of
+                true -> start_profile();
+                false -> ok
+            end;
+        _ ->
+            %% Noted on each request, so one the application started is still known as its own after
+            %% the next restart. A put of the value already held costs nothing.
+            case is_pid(Inets) andalso is_pid(persistent_term:get(?OWN_PROFILE, undefined)) of
+                true -> persistent_term:put(?SEEN_PROFILE, Inets);
+                false -> ok
+            end
+    end.
+
+ours() ->
+    case persistent_term:get(?OWN_PROFILE, true) of
+        Started when is_pid(Started) -> persistent_term:get(?SEEN_PROFILE, Started) =:= Started;
+        Recorded -> Recorded
     end.
 
 start_profile() ->
     case inets:start(httpc, [{profile, ?PROFILE}]) of
-        {ok, _} -> persistent_term:put(?OWN_PROFILE, true);
+        {ok, _} ->
+            Inets = whereis(httpc_profile_sup),
+            persistent_term:put(?OWN_PROFILE, Inets),
+            persistent_term:put(?SEEN_PROFILE, Inets);
         {error, {already_started, _}} ->
-            persistent_term:put(?OWN_PROFILE, persistent_term:get(?OWN_PROFILE, false))
+            persistent_term:put(?OWN_PROFILE, persistent_term:get(?OWN_PROFILE, false)),
+            persistent_term:put(?SEEN_PROFILE, whereis(httpc_profile_sup))
     end,
     %% `all', since inets older than the cap refuses to be asked for it by name.
     {ok, Held} = httpc:get_options(all, ?PROFILE),
