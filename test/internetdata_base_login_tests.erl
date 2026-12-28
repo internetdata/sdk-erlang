@@ -100,13 +100,44 @@ an_at_sign_in_the_path_of_an_unreadable_url_moves_no_host_test_() ->
         ?assertEqual(Base, maps:get(base_url, Client)),
         ?assertEqual(Base, internetdata_http:base_url(Client)),
         {ok, Link} = sign_in_link(Client),
-        ?assertEqual({0, byte_size(Base)}, binary:match(Link, Base)),
-        %% No login, so the default transport has nothing to refuse either.
-        internetdata:close(internetdata:new(#{base_url => Base, cache => false}))
+        ?assertEqual({0, byte_size(Base)}, binary:match(Link, Base))
      end} || Base <- [<<"https://proxy.example.com/my team@corp">>,
                       <<"https://proxy.example.com:8443/my team@corp">>,
                       <<"https://[::1]:8443/my team@corp">>, <<"https://proxy.example.com?q=a b@corp">>,
                       <<"localhost:8080/my team@corp">>]].
+
+%% A login before the host ends there, whatever the path holds, and a key goes to that host.
+a_login_before_an_unreadable_path_with_an_at_sign_moves_no_host_test() ->
+    Test = self(),
+    Http = fun(#{url := Url}) -> Test ! {asked, Url}, {error, x} end,
+    Base = <<"https://user:", ?SECRET/binary, "@proxy.example.com/my team@corp">>,
+    Client = internetdata:new(#{base_url => Base, api_key => <<"idk_test-key">>, cache => false,
+                                retries => 0, http => Http}),
+    ?assertEqual(<<"https://proxy.example.com/my team@corp">>, maps:get(base_url, Client)),
+    {ok, Link} = sign_in_link(Client),
+    ?assertMatch(<<"https://proxy.example.com/my team@corp/oauth/", _/binary>>, Link),
+    {error, _} = internetdata:lookup(Client, ?IP),
+    receive {asked, Url} -> ?assertNotEqual(nomatch, binary:match(Url, <<"@proxy.example.com/my team@corp/">>)) end.
+
+%% Without a login the text before the path can still not be read, so the key is sent to the URL as
+%% it was given rather than to what follows the `@'.
+a_key_never_goes_to_a_host_guessed_from_an_unreadable_url_test() ->
+    Test = self(),
+    Http = fun(#{url := Url}) -> Test ! {asked, Url}, {error, x} end,
+    Base = <<"https://proxy.example.com:/my team@corp">>,
+    Client = internetdata:new(#{base_url => Base, api_key => <<"idk_test-key">>, cache => false,
+                                retries => 0, http => Http}),
+    {error, _} = internetdata:lookup(Client, ?IP),
+    receive {asked, Url} -> ?assertEqual(<<Base/binary, "/", ?IP/binary>>, Url) end.
+
+%% What follows a port may be the rest of a password that starts with digits, so the default
+%% transport, which cannot send such a URL, refuses it rather than print it.
+digits_that_may_be_a_password_are_refused_by_the_default_transport_test_() ->
+    [{binary_to_list(Base), fun() ->
+        ?assertError({badarg, {base_url, unsendable_login}},
+                     internetdata:new(#{base_url => Base, cache => false}))
+     end} || Base <- [<<"http://user:123/s3cret pw@example.com">>,
+                      <<"https://proxy.example.com:8443/my team@corp">>]].
 
 %% With an API key, every API request carries that key alone: httpc would send the login as Basic
 %% in its place.

@@ -393,16 +393,30 @@ sendable(Url, Login) ->
         _:_ -> false
     end.
 
-%% Whatever stands before the last `@' is taken for the login, unless the text up to the first `/',
-%% `?' or `#' is a host, with or without a port: then the `@' is in the path, and taking it for a
-%% login's end would name another host.
+%% An `@' before the first `/', `?' or `#' ends the login there, whatever the path holds. With none
+%% there, whatever stands before the last `@' is taken for the login, unless the text up to that
+%% mark is a host, with or without a port: then the `@' is in the path, and taking it for a login's
+%% end would name another host. After a port it may still be a password that starts with digits, so
+%% the default transport, which cannot send such a URL anyway, refuses it.
 unsendable(Url) ->
-    Pattern = <<"^((?>(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?))"
-                "(?!(?:\\[[^\\]@/?#]*\\]|[^\\[\\]:@/?#]+)(?::[0-9]+)?(?:[/?#]|$))"
-                "(.*)@([^@]*)$">>,
+    Start = "^((?>(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?))",
+    Host = "(?:\\[[^\\]@/?#]*\\]|[^\\[\\]:@/?#]+)",
+    Logins = [Start ++ "([^/?#]*)@(.*)$",
+              Start ++ "(?!" ++ Host ++ "(?::[0-9]+)?(?:[/?#]|$))(.*)@([^@]*)$"],
+    case first_match(Url, Logins) of
+        [Prefix, Login, Rest] ->
+            {<<Prefix/binary, Rest/binary>>, Login, false};
+        nomatch ->
+            Ported = Start ++ Host ++ ":[0-9]+[/?#].*@",
+            {Url, undefined, re:run(Url, Ported, [dotall, {capture, none}]) =:= nomatch}
+    end.
+
+first_match(_Url, []) ->
+    nomatch;
+first_match(Url, [Pattern | Rest]) ->
     case re:run(Url, Pattern, [dotall, {capture, all_but_first, binary}]) of
-        {match, [Prefix, Login, Rest]} -> {<<Prefix/binary, Rest/binary>>, Login, false};
-        nomatch -> {Url, undefined, true}
+        {match, Parts} -> Parts;
+        nomatch -> first_match(Url, Rest)
     end.
 
 %% @doc The base URL requests go to, its login put back.
@@ -721,8 +735,17 @@ api_request(#{timeout_ms := TimeoutMs} = Client, Path, Query) ->
     #{method => get, url => Url, headers => headers(Client), timeout_ms => TimeoutMs}.
 
 %% With a key, a base URL's login is left off: httpc would send it as Basic in the key's place.
-api_base(#{api_key := undefined} = Client) -> base_url(Client);
-api_base(Client) -> without_login(base_url(Client)).
+%% Only off a URL that parses, so the key never goes to a host guessed from one that does not.
+api_base(#{api_key := undefined} = Client) ->
+    base_url(Client);
+api_base(Client) ->
+    Url = base_url(Client),
+    try uri_string:parse(Url) of
+        #{userinfo := _} -> without_login(Url);
+        _ -> Url
+    catch
+        _:_ -> Url
+    end.
 
 transfer_request(#{timeout_ms := TimeoutMs, user_agent := Agent}, Url) ->
     #{method => get, url => Url, timeout_ms => TimeoutMs,

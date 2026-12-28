@@ -1587,14 +1587,11 @@ base_url(Options) ->
         %% The stack of a failed conversion holds the URL, and so any login.
         error:_ -> erlang:error({badarg, {base_url, not_text}})
     end,
-    {Bare, Kept} = case internetdata_http:split_login(Url) of
-        {Plain, undefined, _} ->
-            {Plain, undefined};
-        {Plain, Login, Sendable} ->
-            case Sendable orelse maps:is_key(http, Options) of
-                true -> {Plain, internetdata_key:wrap(Login)};
-                false -> erlang:error({badarg, {base_url, unsendable_login}})
-            end
+    {Plain, Login, Sendable} = internetdata_http:split_login(Url),
+    {Bare, Kept} = case Sendable orelse maps:is_key(http, Options) of
+        false -> erlang:error({badarg, {base_url, unsendable_login}});
+        true when Login =:= undefined -> {Plain, undefined};
+        true -> {Plain, internetdata_key:wrap(Login)}
     end,
     case maps:is_key(http, Options) orelse internetdata_http:port_fits(Bare) of
         true -> {Bare, Kept};
