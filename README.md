@@ -102,7 +102,7 @@ Usage counts against your organization's quota, from `window_start` to `window_e
 
 ### Batch lookup
 
-Look up as many addresses as you like at once. Bogons and cached answers are handled locally, and everything else goes to the batch endpoint in chunks of up to 1000 addresses, in parallel. The batch endpoint needs a paid plan:
+Look up as many addresses as you like at once. Bogons and cached answers are handled locally, and everything else goes to the batch endpoint in chunks of up to 1000 addresses and 512 KB, in parallel. The batch endpoint needs a paid plan:
 
 ```erlang
 Results = internetdata:lookup_batch(Client, [<<"146.70.116.130">>, <<"8.8.8.8">>, <<"1.1.1.1">>]),
