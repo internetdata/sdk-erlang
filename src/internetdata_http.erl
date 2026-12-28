@@ -121,13 +121,18 @@ restore_profile() ->
                 false -> ok
             end;
         _ ->
-            %% Noted on each request, so one the application started is still known as its own after
-            %% the next restart. A put of the value already held costs nothing.
-            case is_pid(Inets) andalso is_pid(persistent_term:get(?OWN_PROFILE, undefined)) of
-                true -> persistent_term:put(?SEEN_PROFILE, Inets);
+            %% Noted by each request, so one the application started is still known as its own after
+            %% the next restart. Read first, so that a request writes only when this changes.
+            case is_pid(persistent_term:get(?OWN_PROFILE, undefined))
+                 andalso persistent_term:get(?SEEN_PROFILE, undefined) =/= Inets of
+                true -> seen(Inets);
                 false -> ok
             end
     end.
+
+%% Nothing is noted while inets is going down, when it has no profile supervisor.
+seen(undefined) -> ok;
+seen(Inets) -> persistent_term:put(?SEEN_PROFILE, Inets).
 
 ours() ->
     case persistent_term:get(?OWN_PROFILE, true) of
@@ -139,11 +144,14 @@ start_profile() ->
     case inets:start(httpc, [{profile, ?PROFILE}]) of
         {ok, _} ->
             Inets = whereis(httpc_profile_sup),
-            persistent_term:put(?OWN_PROFILE, Inets),
-            persistent_term:put(?SEEN_PROFILE, Inets);
+            _ = is_pid(Inets) andalso persistent_term:put(?OWN_PROFILE, Inets),
+            seen(Inets);
         {error, {already_started, _}} ->
-            persistent_term:put(?OWN_PROFILE, persistent_term:get(?OWN_PROFILE, false)),
-            persistent_term:put(?SEEN_PROFILE, whereis(httpc_profile_sup))
+            %% Written only where nothing is recorded: writing back a record just read could undo
+            %% the one a caller that started the profile meanwhile has made.
+            _ = persistent_term:get(?OWN_PROFILE, unset) =:= unset
+                andalso persistent_term:put(?OWN_PROFILE, false),
+            seen(whereis(httpc_profile_sup))
     end,
     %% `all', since inets older than the cap refuses to be asked for it by name.
     {ok, Held} = httpc:get_options(all, ?PROFILE),
