@@ -85,6 +85,62 @@ an_at_sign_past_the_host_is_no_login_test() ->
     ?assertEqual(<<"https://proxy.example.com/a@b">>, maps:get(base_url, Client)),
     ?assertMatch({ok, <<"https://proxy.example.com/a@b/oauth/authorize?", _/binary>>}, sign_in_link(Client)).
 
+%% With an API key, every API request carries that key alone: httpc would send the login as Basic
+%% in its place.
+a_login_with_a_key_sends_the_key_on_every_api_request_test_() ->
+    {timeout, 60, fun() ->
+        Key = <<"idk_test-key">>,
+        {Port, Listener} = recorder(),
+        Base = <<"http://user:", ?SECRET/binary, "@127.0.0.1:", (integer_to_binary(Port))/binary>>,
+        Client = internetdata:new(#{api_key => Key, base_url => Base, cache => false, retries => 0}),
+        %% As a client kept from a release that left the login in the URL.
+        Old = maps:remove(login, Client#{base_url := Base}),
+        try
+            [begin
+                 _ = Call(Held),
+                 Sent = receive {recorded, Request} -> Request after 5000 -> error(no_request) end,
+                 ?assertEqual({Name, [<<"Bearer ", Key/binary>>]}, {Name, authorizations(Sent)})
+             end || Held <- [Client, Old],
+                    {Name, Call} <- [
+                        {lookup, fun(C) -> internetdata:lookup(C, ?IP) end},
+                        {batch, fun(C) -> internetdata:lookup_batch(C, [?IP]) end},
+                        {database, fun internetdata:database_list/1},
+                        {download_url, fun(C) ->
+                            internetdata:database_download_url(C, <<"bogon_ip_v1">>, csvgz)
+                        end},
+                        {download, fun(C) ->
+                            internetdata:database_download_bytes(C, <<"bogon_ip_v1">>, csvgz)
+                        end}]]
+        after
+            gen_tcp:close(Listener)
+        end
+    end}.
+
+%% A server answering every request 404, handing the test each request's head.
+recorder() ->
+    {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, Port} = inet:port(Listener),
+    Test = self(),
+    spawn(fun() -> record(Listener, Test) end),
+    {Port, Listener}.
+
+record(Listener, Test) ->
+    case gen_tcp:accept(Listener) of
+        {ok, Socket} ->
+            Test ! {recorded, head(Socket, <<>>)},
+            ok = gen_tcp:send(Socket, "HTTP/1.1 404 Not Found\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"),
+            _ = gen_tcp:shutdown(Socket, write),
+            record(Listener, Test);
+        {error, closed} ->
+            ok
+    end.
+
+%% The value of every Authorization header of a request.
+authorizations(Request) ->
+    [Value || Line <- binary:split(Request, <<"\r\n">>, [global]),
+              [Name, Value] <- [binary:split(Line, <<": ">>)],
+              string:lowercase(Name) =:= <<"authorization">>].
+
 sign_in_link(Client) ->
     internetdata:oauth_authorization_url(Client, <<"id">>, <<"https://a.test/cb">>, <<"c">>).
 

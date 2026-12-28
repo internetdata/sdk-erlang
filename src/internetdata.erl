@@ -136,9 +136,10 @@ new() ->
 %% `base_url' defaults to `https://api.internetdata.io', where every call but the
 %% `oauth_*' ones goes. Those go to the apex it sits under, `api.' dropped and
 %% `api-<env>.' becoming `<env>.', and to any other base URL as given. A login in it
-%% (`https://user:password@host') is sent as httpc sends one, as Basic auth in place of
-%% the API key (none at all for a password holding a `:'), and is left out of a printed
-%% client and of {@link oauth_authorization_url/5}'s link. One the default transport
+%% (`https://user:password@host') is sent as httpc sends one, as Basic auth (none at all
+%% for a password holding a `:'), by a client with no API key: with one, every API
+%% request carries the key and no login. It is left out of a printed client and of
+%% {@link oauth_authorization_url/5}'s link. One the default transport
 %% cannot send (holding a space, say) raises `{badarg, {base_url, unsendable_login}}'
 %% here, without showing it, and so does a port past 65535 as `{badarg, {base_url,
 %% port_out_of_range}}'.
