@@ -119,6 +119,31 @@ a_login_before_an_unreadable_path_with_an_at_sign_moves_no_host_test() ->
     {error, _} = internetdata:lookup(Client, ?IP),
     receive {asked, Url} -> ?assertNotEqual(nomatch, binary:match(Url, <<"@proxy.example.com/my team@corp/">>)) end.
 
+%% A raw `/', `?' or `#' in a password ends the host early, so the key would go to the user's name.
+corpus_a_password_that_ends_the_host_early_is_refused_test_() ->
+    #{<<"refused">> := Refused} = base_url_login(),
+    %% And the same with an empty port, and with an `@' of the password's own before the `/'.
+    Also = [<<"https://alice:/456@api.internetdata.io">>, <<"https://alice:12@3/456@api.internetdata.io">>],
+    [{binary_to_list(Base), fun() ->
+        Raised = try internetdata:new(#{base_url => Base, api_key => <<"idk_test-key">>}) of
+            _ -> built
+        catch
+            Class:Reason:Stack -> {Class, Reason, Stack}
+        end,
+        ?assertMatch({error, {badarg, {base_url, unsendable_login}}, _}, Raised),
+        Got = internetdata_middleware:new(#{base_url => Base}),
+        ?assertMatch({error, {bad_option, base_url, unsendable_login, _}}, Got),
+        [?assertEqual(nomatch, binary:match(printed({Raised, Got}), Part))
+         || Part <- [<<"alice">>, <<"123">>, <<"456">>, <<"api.internetdata.io">>]]
+     end} || Base <- Refused ++ Also].
+
+corpus_a_base_url_with_no_raw_at_sign_builds_test() ->
+    #{<<"accepted">> := Accepted} = base_url_login(),
+    [internetdata:close(internetdata:new(#{base_url => Base}))
+     || Base <- Accepted ++ [<<"https://proxy.example.test/v1/@edge">>,
+                             <<"https://proxy.example.test:8443/v1/@edge/x">>,
+                             <<"https://user:pw@proxy.example.test/v1">>]].
+
 %% The OAuth host is the apex whether or not the base URL carries a login, which belongs to the
 %% API host and does not go to the other one.
 a_login_stays_off_the_oauth_host_the_api_host_is_rewritten_to_test_() ->
@@ -141,6 +166,14 @@ a_login_stays_off_the_oauth_host_the_api_host_is_rewritten_to_test_() ->
 a_login_named_like_the_api_host_is_not_rewritten_test() ->
     Base = <<"https://api.bob:s3cret@proxy.example.com">>,
     ?assertEqual(Base, internetdata_http:apex(Base)).
+
+base_url_login() ->
+    Path = case filelib:is_regular("testdata/testdata.json") of
+        true -> "testdata/testdata.json";
+        false -> filename:join([code:lib_dir(internetdata), "..", "..", "..", "..", "testdata", "testdata.json"])
+    end,
+    {ok, Raw} = file:read_file(Path),
+    maps:get(<<"baseUrlLogin">>, json:decode(Raw)).
 
 %% Without a login the text before the path can still not be read, so the key is sent to the URL as
 %% it was given rather than to what follows the `@'.

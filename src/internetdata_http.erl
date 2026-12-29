@@ -403,10 +403,24 @@ apex(BaseUrl) ->
     end.
 
 %% @doc Take the login (`user:password@') off a base URL, so a client keeps it apart from the URL
-%% it prints. `Sendable' says whether httpc can send it: with a login it cannot, such as one
-%% holding a space, every call fails.
+%% it prints. `Sendable' says whether the default transport takes it: not with a login httpc cannot
+%% send, such as one holding a space, nor with an `@' that may end a password read as the path.
 -spec split_login(binary()) -> {binary(), binary() | undefined, Sendable :: boolean()}.
 split_login(Url) ->
+    {Bare, Login, Sendable} = read_login(Url),
+    {Bare, Login, Sendable andalso not cut_short(Url)}.
+
+%% A raw `/', `?' or `#' in a password ends the host there, and what stands before it reads as a
+%% port: `https://alice:123/456@api.internetdata.io' is host `alice', where the key would go. The
+%% login's `@' is then past the host, so one there is taken for a path's own only where it opens a
+%% segment after the first, with no `.' or `:' after it in that segment.
+cut_short(Url) ->
+    {match, [PastHost]} = re:run(Url, "^(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?[^/?#]*(.*)$",
+                                 [dotall, {capture, all_but_first, binary}]),
+    Paths = "^(?:/[^/?#@]*)?(?:/(?:@[^/?#@.:]*|[^/?#@]*))*(?:[?#][^@]*)?\\z",
+    re:run(PastHost, Paths, [{capture, none}]) =:= nomatch.
+
+read_login(Url) ->
     %% Raises on bytes that are no UTF-8, with the URL, and so any login, in the stack.
     Read = try uri_string:parse(Url) catch _:_ -> unreadable end,
     case Read of

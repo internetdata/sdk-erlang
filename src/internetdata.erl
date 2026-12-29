@@ -139,10 +139,11 @@ new() ->
 %% (`https://user:password@host') is sent as httpc sends one, as Basic auth (none at all
 %% for a password holding a `:'), by a client with no API key: with one, every API
 %% request carries the key and no login. It is left out of a printed client and of
-%% {@link oauth_authorization_url/5}'s link, and it does not go to the apex. One the default transport
-%% cannot send (holding a space, say) raises `{badarg, {base_url, unsendable_login}}'
-%% here, without showing it, and so does a port past 65535 as `{badarg, {base_url,
-%% port_out_of_range}}'.
+%% {@link oauth_authorization_url/5}'s link, and it does not go to the apex. One the
+%% default transport cannot send (holding a space, say) raises `{badarg, {base_url,
+%% unsendable_login}}' here, without showing it, and so does an `@' past the host that may
+%% end a password holding a raw `/', `?' or `#' (write those, and an `@' in a path,
+%% percent-encoded). A port past 65535 raises `{badarg, {base_url, port_out_of_range}}'.
 %%
 %% `timeout_ms' is milliseconds from 1 to 4294967295, or `infinity' for no bound,
 %% `retries' an integer of 0 or more, `concurrency' an integer of 1 or more, and
