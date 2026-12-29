@@ -160,7 +160,9 @@ a_client_kept_across_an_upgrade_and_a_restart_of_inets_looks_up_again_test_() ->
         spawn(fun() -> serve(Listener, Self) end),
         Client = internetdata:new(#{api_key => ?KEY, cache => false, retries => 0,
                                     base_url => "http://127.0.0.1:" ++ integer_to_list(Port)}),
-        _ = persistent_term:erase({internetdata_http, own_profile}),
+        _ = [persistent_term:erase({internetdata_http, Key}) || Key <- [own_profile, their_profile]],
+        %% A client built since the upgrade finds the profile running, and it is still the library's.
+        _ = internetdata:new(#{cache => false}),
         ok = application:stop(inets),
         {ok, _} = application:ensure_all_started(inets),
         try
@@ -178,7 +180,7 @@ a_profile_the_application_started_is_not_started_again_for_it_test_() ->
         %% As in a node whose application started the profile before any client was built.
         ok = application:stop(inets),
         {ok, _} = application:ensure_all_started(inets),
-        _ = persistent_term:erase({internetdata_http, own_profile}),
+        _ = [persistent_term:erase({internetdata_http, Key}) || Key <- [own_profile, their_profile]],
         {ok, _} = inets:start(httpc, [{profile, internetdata_httpc}]),
         Client = internetdata:new(#{api_key => ?KEY, base_url => "http://127.0.0.1:1", cache => false,
                                     retries => 0}),
@@ -206,7 +208,8 @@ a_profile_the_application_took_over_is_not_started_again_without_its_proxy_test_
         spawn(fun() -> serve(Proxy, Self) end),
         ok = application:stop(inets),
         {ok, _} = application:ensure_all_started(inets),
-        _ = [persistent_term:erase({internetdata_http, Key}) || Key <- [own_profile, seen_profile]],
+        _ = [persistent_term:erase({internetdata_http, Key})
+             || Key <- [own_profile, seen_profile, their_profile]],
         %% The library starts the profile.
         Client = internetdata:new(#{api_key => ?KEY, cache => false, retries => 0,
                                     base_url => "http://127.0.0.1:" ++ integer_to_list(OriginPort)}),
@@ -229,6 +232,121 @@ a_profile_the_application_took_over_is_not_started_again_without_its_proxy_test_
             gen_tcp:close(Origin),
             gen_tcp:close(Proxy)
         end
+    end}.
+
+%% Two callers at once: one finds the profile the other has only just started, and marks it as the
+%% application's. Its next lookup must not settle that, or it replaces the other's record, and no
+%% kept client works after a restart of inets.
+a_lookup_on_a_profile_marked_mid_start_leaves_the_record_to_its_starter_test_() ->
+    {timeout, 60, fun() ->
+        {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}]),
+        {ok, Port} = inet:port(Listener),
+        Self = self(),
+        spawn(fun() -> serve(Listener, Self) end),
+        Client = internetdata:new(#{api_key => ?KEY, cache => false, retries => 0,
+                                    base_url => "http://127.0.0.1:" ++ integer_to_list(Port)}),
+        Own = {internetdata_http, own_profile},
+        Their = {internetdata_http, their_profile},
+        _ = persistent_term:erase(Own),
+        ok = persistent_term:put(Their, true),
+        try
+            ?assertMatch({ok, #{ip := <<"45.83.91.1">>}}, internetdata:lookup(Client, <<"45.83.91.1">>)),
+            ?assertEqual(unset, persistent_term:get(Own, unset))
+        after
+            _ = persistent_term:erase(Their),
+            ok = persistent_term:put(Own, whereis(httpc_profile_sup)),
+            gen_tcp:close(Listener)
+        end
+    end}.
+
+%% The first clients of a node, built at once: the library's own profile is never taken for the
+%% application's, or nothing would start it again after a restart of inets.
+first_clients_built_at_once_leave_the_profile_the_librarys_own_test_() ->
+    {timeout, 60, fun() ->
+        ok = internetdata_http:ensure_ready(),
+        Test = self(),
+        Keys = [{internetdata_http, Key} || Key <- [own_profile, seen_profile, their_profile]],
+        Taken = [Round || Round <- lists:seq(1, 200),
+                          begin
+                              _ = inets:stop(httpc, internetdata_httpc),
+                              _ = [persistent_term:erase(Key) || Key <- Keys],
+                              [spawn(fun() -> _ = internetdata:new(#{cache => false}), Test ! built end)
+                               || _ <- lists:seq(1, 16)],
+                              [receive built -> ok after 30000 -> error(not_built) end
+                               || _ <- lists:seq(1, 16)],
+                              not is_pid(persistent_term:get(hd(Keys), unset))
+                          end],
+        ?assertEqual([], Taken)
+    end}.
+
+%% A client built by a release that recorded nothing for a profile the application had started,
+%% kept across a hot upgrade: the profile's proxy says whose it is.
+a_proxied_profile_with_no_record_is_not_started_again_test_() ->
+    {timeout, 60, fun() ->
+        with_proxy(fun(Proxy) ->
+            Client = proxied_client(),
+            ok = httpc:set_options([{proxy, Proxy}], internetdata_httpc),
+            _ = [persistent_term:erase({internetdata_http, Key})
+                 || Key <- [own_profile, seen_profile, their_profile]],
+            Client
+        end)
+    end}.
+
+%% 2.10.1 recorded `true' for a profile it had started, which the application may have given a proxy.
+a_proxied_profile_recorded_by_2_10_1_is_not_started_again_test_() ->
+    {timeout, 60, fun() ->
+        with_proxy(fun(Proxy) ->
+            Client = proxied_client(),
+            ok = httpc:set_options([{proxy, Proxy}], internetdata_httpc),
+            persistent_term:put({internetdata_http, own_profile}, true),
+            Client
+        end)
+    end}.
+
+%% A client of an origin that must only be reached by the proxy.
+proxied_client() ->
+    Origin = get(origin_port),
+    internetdata:new(#{api_key => ?KEY, cache => false, retries => 0,
+                       base_url => "http://127.0.0.1:" ++ integer_to_list(Origin)}).
+
+%% `Setup' answers a client whose profile holds the proxy it is handed: it looks up through the
+%% proxy, and after a restart of inets sends nothing rather than go without it.
+with_proxy(Setup) ->
+    {ok, Origin} = gen_tcp:listen(0, [binary, {active, false}]),
+    {ok, OriginPort} = inet:port(Origin),
+    {ok, Proxy} = gen_tcp:listen(0, [binary, {active, false}]),
+    {ok, ProxyPort} = inet:port(Proxy),
+    Self = self(),
+    spawn(fun() -> serve(Proxy, Self) end),
+    put(origin_port, OriginPort),
+    ok = application:stop(inets),
+    {ok, _} = application:ensure_all_started(inets),
+    try
+        Client = Setup({{"127.0.0.1", ProxyPort}, []}),
+        ?assertMatch({ok, _}, internetdata:lookup(Client, <<"45.83.91.1">>)),
+        ok = application:stop(inets),
+        {ok, _} = application:ensure_all_started(inets),
+        ?assertEqual({error, #{kind => network, retryable => true, message => <<"{httpc_failed,noproc}">>}},
+                     internetdata:lookup(Client, <<"45.83.91.1">>)),
+        ?assertEqual(undefined, whereis(httpc_internetdata_httpc)),
+        %% Nothing reached the origin but by the proxy.
+        ?assertEqual({error, timeout}, gen_tcp:accept(Origin, 200))
+    after
+        _ = inets:stop(httpc, internetdata_httpc),
+        ok = internetdata_http:ensure_ready(),
+        gen_tcp:close(Origin),
+        gen_tcp:close(Proxy)
+    end.
+
+%% Building a client takes no lock, which callers would wait on for seconds.
+many_clients_built_at_once_do_not_wait_on_each_other_test_() ->
+    {timeout, 60, fun() ->
+        _ = internetdata:new(#{cache => false}),
+        Test = self(),
+        Started = erlang:monotonic_time(millisecond),
+        [spawn(fun() -> _ = internetdata:new(#{cache => false}), Test ! built end) || _ <- lists:seq(1, 1000)],
+        [receive built -> ok after 30000 -> error(not_built) end || _ <- lists:seq(1, 1000)],
+        ?assert(erlang:monotonic_time(millisecond) - Started < 3000)
     end}.
 
 %% httpc's connection handler crashes on this `Retry-After' and answers the stack it crashed with,

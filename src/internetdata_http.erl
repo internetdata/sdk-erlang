@@ -73,13 +73,17 @@
 %% The name httpc registers that profile's manager under.
 -define(MANAGER, httpc_internetdata_httpc).
 %% The run of inets, as its profile supervisor, in which this library last started the profile, or
-%% `false' where it found one running and never started one. Unset after a hot upgrade from 2.10.0
-%% or older, which kept no record, and `true' or `false' after one from 2.10.1: unset and `true'
-%% are taken as this library's own.
+%% `false' where the profile proved to be the application's. Unset, or `true' as 2.10.1 recorded it,
+%% after a hot upgrade: both are taken as this library's own, unless a profile found running has a
+%% proxy.
 -define(OWN_PROFILE, {?MODULE, own_profile}).
 %% The run of inets in which a profile was last found running: another than the one above once the
 %% application has started the profile itself after a restart.
 -define(SEEN_PROFILE, {?MODULE, seen_profile}).
+%% Set where a profile nothing had recorded looked like the application's. A key of its own, so
+%% that writing it never overwrites the record of a caller that has just started the profile,
+%% which counts for more.
+-define(THEIR_PROFILE, {?MODULE, their_profile}).
 %% How many idle connections to one host are kept for the next request. Past it a
 %% request opens a connection of its own and closes it, so none ever waits.
 -define(IDLE_CONNECTIONS, 64).
@@ -121,22 +125,48 @@ restore_profile() ->
                 false -> ok
             end;
         _ ->
-            %% Noted by each request, so one the application started is still known as its own after
-            %% the next restart. Read first, so that a request writes only when this changes.
-            case is_pid(persistent_term:get(?OWN_PROFILE, undefined))
-                 andalso persistent_term:get(?SEEN_PROFILE, undefined) =/= Inets of
-                true -> seen(Inets);
-                false -> ok
-            end
+            note(persistent_term:get(?OWN_PROFILE, unset), Inets)
     end.
+
+%% A client kept across a hot upgrade sends its first request here, the record unset or `true': a
+%% profile with a proxy is the application's, since this library sets none. A profile marked as the
+%% application's is left as it is: `ours/0' reads that mark, and a caller that has started the
+%% profile since may have written the record that a `false' here would replace.
+note(Record, Inets) when Record =:= unset; Record =:= true ->
+    Marked = Record =:= unset andalso persistent_term:get(?THEIR_PROFILE, false),
+    case Marked orelse proxied() of
+        true when Marked ->
+            ok;
+        true ->
+            persistent_term:put(?OWN_PROFILE, false);
+        false when is_pid(Inets) ->
+            persistent_term:put(?OWN_PROFILE, Inets),
+            seen(Inets);
+        false ->
+            ok
+    end;
+%% Noted by each request, so a profile the application started is still known as its own after
+%% the next restart. Read first, so that a request writes only when this changes.
+note(Started, Inets) when is_pid(Started) ->
+    case persistent_term:get(?SEEN_PROFILE, undefined) =:= Inets of
+        true -> ok;
+        false -> seen(Inets)
+    end;
+note(_Recorded, _Inets) ->
+    ok.
 
 %% Nothing is noted while inets is going down, when it has no profile supervisor.
 seen(undefined) -> ok;
 seen(Inets) -> persistent_term:put(?SEEN_PROFILE, Inets).
 
+proxied() ->
+    {ok, Proxies} = httpc:get_options([proxy, https_proxy], ?PROFILE),
+    lists:any(fun({_, Proxy}) -> Proxy =/= {undefined, []} end, Proxies).
+
 ours() ->
-    case persistent_term:get(?OWN_PROFILE, true) of
+    case persistent_term:get(?OWN_PROFILE, unset) of
         Started when is_pid(Started) -> persistent_term:get(?SEEN_PROFILE, Started) =:= Started;
+        unset -> not persistent_term:get(?THEIR_PROFILE, false);
         Recorded -> Recorded
     end.
 
@@ -147,10 +177,12 @@ start_profile() ->
             _ = is_pid(Inets) andalso persistent_term:put(?OWN_PROFILE, Inets),
             seen(Inets);
         {error, {already_started, _}} ->
-            %% Written only where nothing is recorded: writing back a record just read could undo
-            %% the one a caller that started the profile meanwhile has made.
+            %% With nothing recorded, it is the application's where it has a proxy or still queues
+            %% requests as httpc does. One an earlier release started has neither, and stays unset.
+            {ok, Found} = httpc:get_options(all, ?PROFILE),
             _ = persistent_term:get(?OWN_PROFILE, unset) =:= unset
-                andalso persistent_term:put(?OWN_PROFILE, false),
+                andalso (not lists:member({max_keep_alive_length, 0}, Found) orelse proxied())
+                andalso persistent_term:put(?THEIR_PROFILE, true),
             seen(whereis(httpc_profile_sup))
     end,
     %% `all', since inets older than the cap refuses to be asked for it by name.
