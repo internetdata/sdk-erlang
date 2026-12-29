@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.11.1 - 2026-12-29
+
+### Fixes
+
+- Refuse a cut-off password with your own transport too ([`83e9bf6`](https://github.com/internetdata/sdk-erlang/commit/83e9bf62ef1bc72d192484cc72b5ba74eb81d6af))
+- Refuse a base URL whose password ends its host early ([`a504622`](https://github.com/internetdata/sdk-erlang/commit/a504622822ee44d6d5f37762b54dd5c0dea46cd0))
+- Sign in on the apex when the base URL holds a login ([`aa6c1b2`](https://github.com/internetdata/sdk-erlang/commit/aa6c1b2c3cccd1216e7d738ff1a821a6e5fc43bc))
+- Keep the httpc profile as ours when clients are built at once ([`2b65775`](https://github.com/internetdata/sdk-erlang/commit/2b6577532378a6bcf64a3401ca6514d1e82b6ea3))
+- Refuse a base URL port of six digits or more ([`cdec9a9`](https://github.com/internetdata/sdk-erlang/commit/cdec9a9548248d602a3a17b97ab449be94423e41))
+- Middleware: read an address a proxy wrote with its port ([`d52696d`](https://github.com/internetdata/sdk-erlang/commit/d52696d189e7a38ebcab9367f18d9107c754cdbe))
+- Middleware: recognize three more crawlers ([`eba511e`](https://github.com/internetdata/sdk-erlang/commit/eba511e1f5037137b9312953b19d3302db308ad8))
+
 ## 2.11.0 - 2026-12-28
 
 ### Features
