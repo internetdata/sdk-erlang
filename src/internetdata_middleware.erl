@@ -818,7 +818,8 @@ client(Options) ->
             {error, {bad_option, base_url, not_text, <<"base_url must be a binary or a string">>}};
         error:{badarg, {base_url, unsendable_login}} ->
             {error, {bad_option, base_url, unsendable_login,
-                     <<"base_url holds a user and password the default transport cannot send">>}};
+                     <<"base_url holds a user and password the default transport cannot send, or an @ "
+                       "past its host: write a password's /, ? and #, and a path's @, percent-encoded">>}};
         error:{badarg, {base_url, port_out_of_range}} ->
             {error, {bad_option, base_url, port_out_of_range, <<"base_url's port is past 65535">>}}
     end.

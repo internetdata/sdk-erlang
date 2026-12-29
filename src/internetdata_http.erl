@@ -9,7 +9,7 @@
 -export([ensure_ready/0, httpc_fun/0, get_json/4, get_json/5, post_json/5, get_redirect/4, get_stream/4,
          escape/1, conforms/2]).
 -export([oauth_request/3, oauth_json_request/3, oauth/4, apex/1]).
--export([split_login/1, base_url/1, without_login/1, port_fits/1]).
+-export([split_login/1, base_url/1, without_login/1, port_fits/1, password_cut_short/1]).
 %% The default transport, which a client names by module so a release upgrade keeps it working.
 -export([send/1]).
 
@@ -419,6 +419,16 @@ cut_short(Url) ->
                                  [dotall, {capture, all_but_first, binary}]),
     Paths = "^(?:/[^/?#@]*)?(?:/(?:@[^/?#@.:]*|[^/?#@]*))*(?:[?#][^@]*)?\\z",
     re:run(PastHost, Paths, [{capture, none}]) =:= nomatch.
+
+%% @private
+%% A password read as a port and a path, which no transport can be handed: any reader of the URL
+%% takes the user's name for the host, and the key would go there. With no `:' before the path
+%% there is no password to cut, and a URL that does not parse names no other host.
+-spec password_cut_short(binary()) -> boolean().
+password_cut_short(Url) ->
+    cut_short(Url)
+        andalso re:run(Url, "^[A-Za-z][A-Za-z0-9+.-]*://[^/?#\\[\\]]*:", [{capture, none}]) =:= match
+        andalso is_map(try uri_string:parse(Url) catch _:_ -> unreadable end).
 
 read_login(Url) ->
     %% Raises on bytes that are no UTF-8, with the URL, and so any login, in the stack.

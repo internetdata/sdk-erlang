@@ -143,7 +143,8 @@ new() ->
 %% default transport cannot send (holding a space, say) raises `{badarg, {base_url,
 %% unsendable_login}}' here, without showing it, and so does an `@' past the host that may
 %% end a password holding a raw `/', `?' or `#' (write those, and an `@' in a path,
-%% percent-encoded). A port past 65535 raises `{badarg, {base_url, port_out_of_range}}'.
+%% percent-encoded). A transport of your own takes a login httpc cannot send, but is
+%% never handed a URL whose password was cut short that way. A port past 65535 raises `{badarg, {base_url, port_out_of_range}}'.
 %%
 %% `timeout_ms' is milliseconds from 1 to 4294967295, or `infinity' for no bound,
 %% `retries' an integer of 0 or more, `concurrency' an integer of 1 or more, and
@@ -1589,7 +1590,10 @@ base_url(Options) ->
         error:_ -> erlang:error({badarg, {base_url, not_text}})
     end,
     {Plain, Login, Sendable} = internetdata_http:split_login(Url),
-    {Bare, Kept} = case Sendable orelse maps:is_key(http, Options) of
+    %% A transport of the caller's own takes any login, but not a host that is a user's name.
+    Usable = (Sendable orelse maps:is_key(http, Options))
+        andalso not internetdata_http:password_cut_short(Url),
+    {Bare, Kept} = case Usable of
         false -> erlang:error({badarg, {base_url, unsendable_login}});
         true when Login =:= undefined -> {Plain, undefined};
         true -> {Plain, internetdata_key:wrap(Login)}

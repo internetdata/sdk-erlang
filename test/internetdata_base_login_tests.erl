@@ -131,6 +131,9 @@ corpus_a_password_that_ends_the_host_early_is_refused_test_() ->
             Class:Reason:Stack -> {Class, Reason, Stack}
         end,
         ?assertMatch({error, {badarg, {base_url, unsendable_login}}, _}, Raised),
+        %% A transport of the caller's own would be handed the key for the user's name as a host.
+        ?assertError({badarg, {base_url, unsendable_login}},
+                     internetdata:new(#{base_url => Base, cache => false, http => fun(_) -> {error, x} end})),
         Got = internetdata_middleware:new(#{base_url => Base}),
         ?assertMatch({error, {bad_option, base_url, unsendable_login, _}}, Got),
         [?assertEqual(nomatch, binary:match(printed({Raised, Got}), Part))
