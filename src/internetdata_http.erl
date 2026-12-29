@@ -389,11 +389,13 @@ oauth_request(#{timeout_ms := TimeoutMs, user_agent := Agent} = Client, Path, Fo
 
 %% @doc Where the authorization server is for a base URL: the apex the API host
 %% sits under, `api.' dropped and `api-<env>.' becoming `<env>.', because the
-%% issuer is the apex rather than the API host. Any other base URL is used as
-%% given, so a test origin or a proxy stays where the caller put it.
+%% issuer is the apex rather than the API host. A login is the API host's, so it
+%% does not go to the apex. Any other base URL is used as given, so a test origin
+%% or a proxy stays where the caller put it.
 -spec apex(binary()) -> binary().
 apex(BaseUrl) ->
-    case re:run(BaseUrl, <<"^([a-z][a-z0-9+.-]*://)api(-[a-z0-9-]+)?[.](.+)$">>,
+    %% The login is taken in one piece, never given back: a user named `api.bob' is no host.
+    case re:run(BaseUrl, <<"^([a-z][a-z0-9+.-]*://)(?>(?:[^/?#]*@)?)api(-[a-z0-9-]+)?[.](.+)$">>,
                 [caseless, {capture, all_but_first, binary}]) of
         {match, [Scheme, <<>>, Rest]} -> <<Scheme/binary, Rest/binary>>;
         {match, [Scheme, <<"-", Env/binary>>, Rest]} -> <<Scheme/binary, Env/binary, ".", Rest/binary>>;

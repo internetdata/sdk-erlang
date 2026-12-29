@@ -119,6 +119,29 @@ a_login_before_an_unreadable_path_with_an_at_sign_moves_no_host_test() ->
     {error, _} = internetdata:lookup(Client, ?IP),
     receive {asked, Url} -> ?assertNotEqual(nomatch, binary:match(Url, <<"@proxy.example.com/my team@corp/">>)) end.
 
+%% The OAuth host is the apex whether or not the base URL carries a login, which belongs to the
+%% API host and does not go to the other one.
+a_login_stays_off_the_oauth_host_the_api_host_is_rewritten_to_test_() ->
+    [{binary_to_list(Base), fun() ->
+        Test = self(),
+        Http = fun(#{url := Url, headers := Headers}) -> Test ! {asked, Url, Headers}, {error, x} end,
+        Client = internetdata:new(#{base_url => Base, cache => false, retries => 0, http => Http}),
+        {error, _} = internetdata:oauth_metadata(Client),
+        receive {asked, Url, Headers} ->
+            ?assertEqual(<<Apex/binary, "/.well-known/oauth-authorization-server">>, Url),
+            ?assertEqual(false, lists:keymember(<<"authorization">>, 1, Headers))
+        end,
+        {ok, Link} = sign_in_link(Client),
+        ?assertEqual({0, byte_size(Apex) + 1}, binary:match(Link, <<Apex/binary, "/">>))
+     end} || {Base, Apex} <- [{<<"https://user:s3cret@api.internetdata.io">>, <<"https://internetdata.io">>},
+                              {<<"https://user@api-staging.internetdata.io">>,
+                               <<"https://staging.internetdata.io">>}]].
+
+%% A user's name that starts with `api.' is no API host.
+a_login_named_like_the_api_host_is_not_rewritten_test() ->
+    Base = <<"https://api.bob:s3cret@proxy.example.com">>,
+    ?assertEqual(Base, internetdata_http:apex(Base)).
+
 %% Without a login the text before the path can still not be read, so the key is sent to the URL as
 %% it was given rather than to what follows the `@'.
 a_key_never_goes_to_a_host_guessed_from_an_unreadable_url_test() ->
