@@ -451,11 +451,11 @@ without_login(Url) ->
 %% and leaving the call to wait out its timeout. A URL that does not parse is httpc's to refuse.
 -spec port_fits(binary()) -> boolean().
 port_fits(Url) ->
-    try uri_string:parse(Url) of
-        #{port := Port} when is_integer(Port) -> Port =< 65535;
-        _ -> true
-    catch
-        _:_ -> true
+    %% Read by hand, since `uri_string' reads no URL with a port of six digits or more.
+    Pattern = <<"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/?#@]*@)?(?:\\[[^\\]]*\\]|[^\\[\\]:/?#@]*):([0-9]+)(?:[/?#]|$)">>,
+    case re:run(Url, Pattern, [{capture, all_but_first, binary}]) of
+        {match, [Port]} -> binary_to_integer(Port) =< 65535;
+        nomatch -> true
     end.
 
 %% @doc `oauth_request/3' POSTing a JSON body, `/oauth/register''s. With no
