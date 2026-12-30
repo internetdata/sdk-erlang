@@ -195,6 +195,33 @@ a_profile_the_application_started_is_not_started_again_for_it_test_() ->
         end
     end}.
 
+%% The same whatever the application set, a proxy or not: one started afresh would lack it. A
+%% client kept from a release that recorded nothing finds that out at its first request.
+a_profile_the_application_set_up_is_not_started_again_without_its_settings_test_() ->
+    [{lists:flatten(io_lib:format("~0p ~0p", [Set, Record])), {timeout, 60, fun() ->
+        ok = application:stop(inets),
+        {ok, _} = application:ensure_all_started(inets),
+        Keys = [{internetdata_http, Key} || Key <- [own_profile, seen_profile, their_profile]],
+        _ = [persistent_term:erase(Key) || Key <- Keys],
+        {ok, _} = inets:start(httpc, [{profile, internetdata_httpc}]),
+        ok = httpc:set_options([{max_keep_alive_length, 0} | Set], internetdata_httpc),
+        Client = internetdata:new(#{api_key => ?KEY, base_url => "http://127.0.0.1:1", cache => false,
+                                    retries => 0}),
+        _ = Record =:= none andalso [persistent_term:erase(Key) || Key <- Keys],
+        {error, _} = internetdata:lookup(Client, <<"45.83.91.1">>),
+        ok = application:stop(inets),
+        {ok, _} = application:ensure_all_started(inets),
+        try
+            ?assertEqual({error, #{kind => network, retryable => true, message => <<"{httpc_failed,noproc}">>}},
+                         internetdata:lookup(Client, <<"45.83.91.1">>)),
+            ?assertEqual(undefined, whereis(httpc_internetdata_httpc))
+        after
+            ok = internetdata_http:ensure_ready()
+        end
+    end}} || Set <- [[{socket_opts, [{recbuf, 65536}]}], [{ipfamily, inet6fb4}], [{keep_alive_timeout, 1000}],
+                     [{max_sessions, 10}]],
+             Record <- [kept, none]].
+
 %% An application may also start the profile after a restart of inets, in place of the one this
 %% library started. That one is its own, so the next restart is no reason to start another, which
 %% would send the request without the application's proxy.
