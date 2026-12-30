@@ -24,8 +24,6 @@
 %% is warned of, naming the nearest of these, so a name added to the reads below
 %% (`maps:get(Name, Options, ...)') is added here too, or its own users are warned
 %% against it.
-%% Longer than any address a proxy writes with its port, brackets and a zone included.
--define(MAX_PORTED_BYTES, 128).
 -define(OPTIONS, [client, api_key, base_url, timeout_ms, retries, ip_selector, block_condition,
                   fail_closed, allow_bots, on_missing_field, on_warn, on_error]).
 
@@ -403,51 +401,11 @@ boundary(_Agent, At, 0) ->
 address(Core, View) ->
     case internetdata_selectors:resolve(maps:get(selector, Core), View) of
         undefined -> undefined;
-        Value -> empty_to_undefined(without_port(internetdata_selectors:trim(Value)))
+        Value -> empty_to_undefined(internetdata_selectors:without_port(internetdata_selectors:trim(Value)))
     end.
 
 empty_to_undefined(<<>>) -> undefined;
 empty_to_undefined(Ip) -> Ip.
-
-%% Some proxies write the address they saw with its port, `45.83.91.1:51234' or
-%% `[2001:db8::1]:443', which is no address: its lookup failed and the request was let
-%% through. Only these forms are cut, so a bare IPv6 address is read whole, and a longer
-%% text is left alone unread, since a visitor writes these headers.
-without_port(Value) when byte_size(Value) > ?MAX_PORTED_BYTES ->
-    Value;
-without_port(<<$[, Bracketed/binary>> = Value) ->
-    case binary:split(Bracketed, <<"]">>) of
-        [V6, After] ->
-            case (After =:= <<>> orelse is_port_suffix(After)) andalso is_ipv6(V6) of
-                true -> internetdata_bogon:unmapped(V6);
-                false -> Value
-            end;
-        _ ->
-            Value
-    end;
-without_port(Value) ->
-    case binary:split(Value, <<":">>) of
-        [V4, Port] ->
-            case is_port_number(Port) andalso is_ipv4(V4) of
-                true -> V4;
-                false -> Value
-            end;
-        _ ->
-            Value
-    end.
-
-is_port_suffix(<<$:, Port/binary>>) -> is_port_number(Port);
-is_port_suffix(_) -> false.
-
-is_port_number(Digits) ->
-    byte_size(Digits) >= 1 andalso byte_size(Digits) =< 5
-        andalso lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Digits)).
-
-is_ipv4(Text) ->
-    element(1, inet:parse_ipv4strict_address(binary_to_list(Text))) =:= ok.
-
-is_ipv6(Text) ->
-    element(1, inet:parse_ipv6strict_address(binary_to_list(internetdata_bogon:unzoned(Text)))) =:= ok.
 
 classify(Core, Ip, Claim) ->
     maybe_warn_bogon(Core, Ip),
