@@ -1652,7 +1652,7 @@ bin(Value) when is_list(Value) -> list_to_binary(Value).
 %% cannot read, so anything else is refused before it costs three requests. A zone
 %% is no part of the address, and OTP reads one on a link-local address alone.
 is_address(Addr) ->
-    case inet:parse_strict_address(binary_to_list(internetdata_bogon:unzoned(Addr))) of
+    case internetdata_bogon:strict(binary_to_list(internetdata_bogon:unzoned(Addr))) of
         {ok, _} -> true;
         {error, _} -> false
     end.

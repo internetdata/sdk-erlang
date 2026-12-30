@@ -1,7 +1,7 @@
 %% @doc Local classification of addresses that are not routable on the public internet.
 -module(internetdata_bogon).
 
--export([is_bogon/1, unmapped/1, canonical/1, unzoned/1, public/1]).
+-export([is_bogon/1, unmapped/1, canonical/1, unzoned/1, public/1, strict/1]).
 
 -define(RANGES, {?MODULE, ranges}).
 
@@ -15,14 +15,15 @@
 %% Anything that is not a well-formed address is `false': the API decides what
 %% counts as an address, and answering `true' here would swallow the 400 that
 %% tells the caller their input was wrong. So it is read strictly:
-%% `inet:parse_address/1' also reads `9009', `10.1' and `0x0a.0.0.1'.
+%% `inet:parse_address/1' also reads `9009', `10.1' and `0x0a.0.0.1', and both of
+%% `inet''s readers take a signed octet, `+10.0.0.1'.
 -spec is_bogon(binary() | string()) -> boolean().
 is_bogon(Ip) when is_binary(Ip) ->
     is_bogon(binary_to_list(Ip));
 is_bogon(Ip) when is_list(Ip) ->
     {V4, V6} = ranges(),
     %% An IPv4-mapped address is judged as the IPv4 address it carries.
-    case inet:parse_strict_address(unzoned(Ip)) of
+    case strict(unzoned(Ip)) of
         {ok, {0, 0, 0, 0, 0, 16#ffff, Hi, Lo}} -> in_any(to_int(v4_of(Hi, Lo), 8), V4);
         {ok, Addr} when tuple_size(Addr) =:= 4 -> in_any(to_int(Addr, 8), V4);
         {ok, Addr} when tuple_size(Addr) =:= 8 -> in_any(to_int(Addr, 16), V6);
@@ -59,7 +60,7 @@ unzoned(Ip) ->
 %% mapped, and stays IPv6.
 -spec unmapped(binary()) -> binary().
 unmapped(Ip) when is_binary(Ip) ->
-    case binary:match(Ip, <<":">>) =/= nomatch andalso inet:parse_address(binary_to_list(Ip)) of
+    case binary:match(Ip, <<":">>) =/= nomatch andalso strict(binary_to_list(Ip)) of
         {ok, {0, 0, 0, 0, 0, 16#ffff, Hi, Lo}} -> list_to_binary(inet:ntoa(v4_of(Hi, Lo)));
         _ -> Ip
     end.
@@ -77,7 +78,7 @@ unmapped(Ip) when is_binary(Ip) ->
 -spec canonical(binary()) -> binary().
 canonical(Ip) when is_binary(Ip) ->
     case binary:match(Ip, <<":">>) =/= nomatch andalso binary:match(Ip, <<"%">>) =:= nomatch
-         andalso inet:parse_address(binary_to_list(Ip)) of
+         andalso strict(binary_to_list(Ip)) of
         {ok, {0, 0, 0, 0, 0, 16#ffff, Hi, Lo}} -> list_to_binary(inet:ntoa(v4_of(Hi, Lo)));
         {ok, Addr} when tuple_size(Addr) =:= 8 -> ipv6_text(Addr);
         _ -> Ip
@@ -89,7 +90,7 @@ canonical(Ip) when is_binary(Ip) ->
 -spec public(binary()) -> binary() | undefined.
 public(Ip) ->
     Address = unzoned(Ip),
-    case inet:parse_strict_address(binary_to_list(Address)) of
+    case strict(binary_to_list(Address)) of
         {ok, Parsed} ->
             case is_bogon(Address) of
                 true -> undefined;
@@ -98,6 +99,16 @@ public(Ip) ->
             end;
         {error, _} ->
             undefined
+    end.
+
+%% @private
+%% `inet:parse_strict_address/1' without the signed octets it takes, which are no address
+%% to the API.
+-spec strict(string()) -> {ok, inet:ip_address()} | {error, einval}.
+strict(Ip) ->
+    case lists:any(fun(C) -> C =:= $+ orelse C =:= $- end, Ip) of
+        true -> {error, einval};
+        false -> inet:parse_strict_address(Ip)
     end.
 
 ipv6_text(Addr) ->

@@ -18,6 +18,19 @@
 %% the chunks overlap.
 -define(ADDRS, [addr(N) || N <- lists:seq(0, 6000)]).
 
+%% `inet' reads a signed octet as part of an IPv4 address, in an IPv6 address's tail too, and
+%% the API reads none, so none is answered here as an address or counted as one.
+a_signed_octet_is_no_address_and_nothing_is_sent_test_() ->
+    Http = fun(_) -> error(sent) end,
+    Client = internetdata:new(#{cache => false, retries => 0, http => Http}),
+    [{binary_to_list(Ip), fun() ->
+        ?assertNot(internetdata:is_bogon(Ip)),
+        ?assertEqual(undefined, internetdata_bogon:public(Ip)),
+        ?assertMatch({error, #{kind := bad_request, message := <<"not an IP address", _/binary>>}},
+                     internetdata:lookup(Client, Ip))
+     end} || Ip <- [<<"+10.0.0.1">>, <<"10.+0.0.1">>, <<"10.0.0.+1">>, <<"-0.0.0.1">>, <<"+8.8.8.8">>,
+                    <<"::ffff:10.+0.0.1">>, <<"::ffff:8.8.8.+8">>, <<"::1.2.3.+4">>]].
+
 %% Every database endpoint is licensed, so a keyless client gets a 401 from each.
 %% It still has to BUILD and to send no credential at all: an empty key is
 %% what a missing CI secret interpolates to, and `Bearer ' with nothing behind it
