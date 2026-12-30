@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.11.2 - 2026-12-30
+
+### Fixes
+
+- Middleware: say a misspelled bound operator is a spelling to correct ([`a48b9f0`](https://github.com/internetdata/sdk-erlang/commit/a48b9f02b37a2ed9774cca58e8c84e7c379f9235))
+- Take the published spec of 2026-12-29: new words for a low ISP proxy confidence ([`26ea434`](https://github.com/internetdata/sdk-erlang/commit/26ea4347704b85d1212a233cb3dda25f79c6b9f6))
+- Middleware: recognize more crawlers ([`0596d32`](https://github.com/internetdata/sdk-erlang/commit/0596d32ef91f342ee0c44a931f268e253624e2d1))
+- Keep your own httpc profile's settings across a restart of inets ([`71d1b44`](https://github.com/internetdata/sdk-erlang/commit/71d1b44cf0fdcd46bdd97cac83c2379c2a64190a))
+- Middleware: read a balancer's port off before trusting its PROXY header ([`7d8caa4`](https://github.com/internetdata/sdk-erlang/commit/7d8caa4d2df03e29794af636abd66988d8d93727))
+- Refuse an address written with a signed octet ([`2a4a03e`](https://github.com/internetdata/sdk-erlang/commit/2a4a03e0dbae5281434ee29bdc54adf2c336ff74))
+- Refuse a base URL with an @ past its host ([`4fd4556`](https://github.com/internetdata/sdk-erlang/commit/4fd45561e7ec3d99e72b0e69c3da87d92c630534))
+
 ## 2.11.1 - 2026-12-29
 
 ### Fixes
