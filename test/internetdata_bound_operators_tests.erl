@@ -31,10 +31,10 @@ a_misspelled_operator_builds_and_blocks_nothing_test() ->
     ?assertEqual(false, internetdata_condition:matches(#{resproxy => #{hits => #{gtee => 5}}}, Answer)),
     internetdata_middleware:close(Core).
 
-%% The request-time line must not send the reader to a plan: the answer serves `hits'.
+%% The request-time line must not send the reader to a plan: the answer serves `hostname'.
 a_misspelled_operator_is_reported_as_a_spelling_and_not_a_plan_gap_test() ->
-    Condition = #{resproxy => #{hits => #{gtee => 5}}, is_tor => true},
-    Answer = #{ip => <<"45.83.91.1">>, is_vpn => true, resproxy => #{hits => 7}},
+    Condition = #{hostname => #{gtee => 5}, is_vpn => true},
+    Answer = (internetdata_stub:answer(<<"45.83.91.1">>))#{<<"hostname">> => <<"a.example">>},
     Body = iolist_to_binary(json:encode(Answer)),
     Http = fun(_Request) -> {ok, #{status => 200, headers => [], body => Body}} end,
     {ok, Core} = internetdata_middleware:new(#{
@@ -43,11 +43,11 @@ a_misspelled_operator_is_reported_as_a_spelling_and_not_a_plan_gap_test() ->
         ip_selector => fun(_View) -> <<"45.83.91.1">> end}),
     View = #{header => fun(_) -> undefined end, framework_ip => fun() -> <<"45.83.91.1">> end},
     {error, {missing_members, Missing, Message}} = internetdata_middleware:evaluate(Core, View),
-    ?assertEqual([<<"is_tor">>, <<"resproxy.hits.gtee">>], lists:sort(Missing)),
+    ?assertEqual([<<"hostname.gtee">>, <<"is_vpn">>], lists:sort(Missing)),
     [Plan, Spelling] = binary:split(Message, <<"\". block_condition names ">>),
-    ?assertNotEqual(nomatch, binary:match(Plan, <<"is_tor, which your plan does not include">>)),
+    ?assertNotEqual(nomatch, binary:match(Plan, <<"is_vpn, which your plan does not include">>)),
     ?assertEqual(nomatch, binary:match(Plan, <<"gtee">>)),
-    ?assertNotEqual(nomatch, binary:match(Spelling, <<"resproxy.hits.gtee, under a number">>)),
+    ?assertNotEqual(nomatch, binary:match(Spelling, <<"hostname.gtee, under a number">>)),
     ?assertEqual(nomatch, binary:match(Spelling, <<"plan">>)),
     internetdata_middleware:close(Core).
 
