@@ -141,10 +141,13 @@ new() ->
 %% request carries the key and no login. It is left out of a printed client and of
 %% {@link oauth_authorization_url/5}'s link, and it does not go to the apex. One the
 %% default transport cannot send (holding a space, say) raises `{badarg, {base_url,
-%% unsendable_login}}' here, without showing it, and so does an `@' past the host that may
-%% end a password holding a raw `/', `?' or `#' (write those, and an `@' in a path,
-%% percent-encoded). A transport of your own takes a login httpc cannot send, but is
-%% never handed a URL whose password was cut short that way. A port past 65535 raises `{badarg, {base_url, port_out_of_range}}'.
+%% unsendable_login}}' here, without showing it; a transport of your own takes it. A port past
+%% 65535 raises `{badarg, {base_url, port_out_of_range}}'.
+%%
+%% An `@' anywhere past the host, a path's included, raises `{badarg, {base_url,
+%% at_sign_not_written_as_percent_40}}', with a transport of your own too: a password holding
+%% a raw `/', `?' or `#' ends the host early, and the API key would go to what is left. Write
+%% such a password's characters, and a path's `@', percent-encoded (`%40' for `@').
 %%
 %% `timeout_ms' is milliseconds from 1 to 4294967295, or `infinity' for no bound,
 %% `retries' an integer of 0 or more, `concurrency' an integer of 1 or more, and
@@ -1589,11 +1592,12 @@ base_url(Options) ->
         %% The stack of a failed conversion holds the URL, and so any login.
         error:_ -> erlang:error({badarg, {base_url, not_text}})
     end,
+    case internetdata_http:at_past_host(Url) of
+        true -> erlang:error({badarg, {base_url, at_sign_not_written_as_percent_40}});
+        false -> ok
+    end,
     {Plain, Login, Sendable} = internetdata_http:split_login(Url),
-    %% A transport of the caller's own takes any login, but not a host that is a user's name.
-    Usable = (Sendable orelse maps:is_key(http, Options))
-        andalso not internetdata_http:password_cut_short(Url),
-    {Bare, Kept} = case Usable of
+    {Bare, Kept} = case Sendable orelse maps:is_key(http, Options) of
         false -> erlang:error({badarg, {base_url, unsendable_login}});
         true when Login =:= undefined -> {Plain, undefined};
         true -> {Plain, internetdata_key:wrap(Login)}

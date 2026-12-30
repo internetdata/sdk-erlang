@@ -816,10 +816,13 @@ client(Options) ->
         %% The reason stands for the value: the URL may hold a password.
         error:{badarg, {base_url, not_text}} ->
             {error, {bad_option, base_url, not_text, <<"base_url must be a binary or a string">>}};
+        error:{badarg, {base_url, at_sign_not_written_as_percent_40}} ->
+            {error, {bad_option, base_url, at_sign_not_written_as_percent_40,
+                     <<"base_url holds an @ past its host: write it as %40, and a password's /, ? and # "
+                       "percent-encoded too">>}};
         error:{badarg, {base_url, unsendable_login}} ->
             {error, {bad_option, base_url, unsendable_login,
-                     <<"base_url holds a user and password the default transport cannot send, or an @ "
-                       "past its host: write a password's /, ? and #, and a path's @, percent-encoded">>}};
+                     <<"base_url holds a user and password the default transport cannot send">>}};
         error:{badarg, {base_url, port_out_of_range}} ->
             {error, {bad_option, base_url, port_out_of_range, <<"base_url's port is past 65535">>}}
     end.

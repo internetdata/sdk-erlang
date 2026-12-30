@@ -9,7 +9,7 @@
 -export([ensure_ready/0, httpc_fun/0, get_json/4, get_json/5, post_json/5, get_redirect/4, get_stream/4,
          escape/1, conforms/2]).
 -export([oauth_request/3, oauth_json_request/3, oauth/4, apex/1]).
--export([split_login/1, base_url/1, without_login/1, port_fits/1, password_cut_short/1]).
+-export([split_login/1, base_url/1, without_login/1, port_fits/1, at_past_host/1]).
 %% The default transport, which a client names by module so a release upgrade keeps it working.
 -export([send/1]).
 
@@ -402,35 +402,22 @@ apex(BaseUrl) ->
         nomatch -> BaseUrl
     end.
 
+%% @private
+%% Whether an `@' stands past a URL's host, in its path, query or fragment. A raw `/', `?' or
+%% `#' in a password ends the host there, so `https://alice:123/456@api.internetdata.io' names
+%% the host `alice', where the API key would go. No pattern tells that from a path's own `@'.
+%% A backslash is taken to end the host too, as a browser's parser reads it.
+-spec at_past_host(binary()) -> boolean().
+at_past_host(Url) ->
+    %% The scheme and its slashes are taken in one piece, or `//user@host' read as a path.
+    Pattern = "^(?>(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?)[^/?#\\\\]*[/?#\\\\][^@]*@",
+    re:run(Url, Pattern, [{capture, none}]) =:= match.
+
 %% @doc Take the login (`user:password@') off a base URL, so a client keeps it apart from the URL
-%% it prints. `Sendable' says whether the default transport takes it: not with a login httpc cannot
-%% send, such as one holding a space, nor with an `@' that may end a password read as the path.
+%% it prints. `Sendable' says whether httpc can send it: with a login it cannot, such as one
+%% holding a space, every call fails.
 -spec split_login(binary()) -> {binary(), binary() | undefined, Sendable :: boolean()}.
 split_login(Url) ->
-    {Bare, Login, Sendable} = read_login(Url),
-    {Bare, Login, Sendable andalso not cut_short(Url)}.
-
-%% A raw `/', `?' or `#' in a password ends the host there, and what stands before it reads as a
-%% port: `https://alice:123/456@api.internetdata.io' is host `alice', where the key would go. The
-%% login's `@' is then past the host, so one there is taken for a path's own only where it opens a
-%% segment after the first, with no `.' or `:' after it in that segment.
-cut_short(Url) ->
-    {match, [PastHost]} = re:run(Url, "^(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?[^/?#]*(.*)$",
-                                 [dotall, {capture, all_but_first, binary}]),
-    Paths = "^(?:/[^/?#@]*)?(?:/(?:@[^/?#@.:]*|[^/?#@]*))*(?:[?#][^@]*)?\\z",
-    re:run(PastHost, Paths, [{capture, none}]) =:= nomatch.
-
-%% @private
-%% A password read as a port and a path, which no transport can be handed: any reader of the URL
-%% takes the user's name for the host, and the key would go there. With no `:' before the path
-%% there is no password to cut, and a URL that does not parse names no other host.
--spec password_cut_short(binary()) -> boolean().
-password_cut_short(Url) ->
-    cut_short(Url)
-        andalso re:run(Url, "^[A-Za-z][A-Za-z0-9+.-]*://[^/?#\\[\\]]*:", [{capture, none}]) =:= match
-        andalso is_map(try uri_string:parse(Url) catch _:_ -> unreadable end).
-
-read_login(Url) ->
     %% Raises on bytes that are no UTF-8, with the URL, and so any login, in the stack.
     Read = try uri_string:parse(Url) catch _:_ -> unreadable end,
     case Read of
@@ -462,8 +449,8 @@ sendable(Url, Login) ->
 %% An `@' before the first `/', `?' or `#' ends the login there, whatever the path holds. With none
 %% there, whatever stands before the last `@' is taken for the login, unless the text up to that
 %% mark is a host, with or without a port: then the `@' is in the path, and taking it for a login's
-%% end would name another host. After a port it may still be a password that starts with digits, so
-%% the default transport, which cannot send such a URL anyway, refuses it.
+%% end would name another host. `new/1' refuses an `@' past the host before this reads one, so
+%% that second case is the sign-in link of a client kept from a release that took such a URL.
 unsendable(Url) ->
     Start = "^((?>(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?))",
     Host = "(?:\\[[^\\]@/?#]*\\]|[^\\[\\]:@/?#]+)",
@@ -473,8 +460,7 @@ unsendable(Url) ->
         [Prefix, Login, Rest] ->
             {<<Prefix/binary, Rest/binary>>, Login, false};
         nomatch ->
-            Ported = Start ++ Host ++ ":[0-9]+[/?#].*@",
-            {Url, undefined, re:run(Url, Ported, [dotall, {capture, none}]) =:= nomatch}
+            {Url, undefined, true}
     end.
 
 first_match(_Url, []) ->
