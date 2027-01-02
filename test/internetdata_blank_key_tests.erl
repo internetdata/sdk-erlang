@@ -85,6 +85,45 @@ the_false_and_nil_keys_still_name_their_variable_test_() ->
      end} || {Key, Mentions} <- [{false, <<"os:getenv/1">>}, {nil, <<"System.get_env/1">>},
                                 {null, <<"JSON config">>}]].
 
+%% `new/1' on its own says so too, through `logger': a variable that never reached the
+%% deploy leaves a client that works, with the basic fields alone.
+a_client_given_an_unset_key_warns_once_and_names_no_value_test_() ->
+    [{lists:flatten(io_lib:format("~0p", [Key])), fun() ->
+        Handler = log_to_self(),
+        Client = internetdata:new(#{api_key => Key, cache => false}),
+        Logged = logged(),
+        ok = logger:remove_handler(Handler),
+        ?assertMatch(#{api_key := undefined}, Client),
+        ?assertEqual([{warning, <<"api_key is empty or unset, so no API key is sent and the answers "
+                                  "hold the basic fields alone">>}],
+                     [{Level, unicode:characters_to_binary(Line)} || {Level, Line} <- Logged])
+     end} || Key <- [undefined, false, nil, <<>>, "", <<"  ">>, "\r\n"]].
+
+a_client_with_no_key_option_or_a_key_is_quiet_test() ->
+    Handler = log_to_self(),
+    internetdata:close(internetdata:new()),
+    internetdata:new(#{cache => false}),
+    internetdata:new(#{cache => false, api_key => <<" k\n">>}),
+    Logged = logged(),
+    ok = logger:remove_handler(Handler),
+    ?assertEqual([], Logged).
+
+a_core_says_it_once_through_one_channel_test_() ->
+    [{lists:flatten(io_lib:format("~0p", [Key])), fun() ->
+        Handler = log_to_self(),
+        {ok, Default} = internetdata_middleware:new(#{api_key => Key}),
+        Logged = logged(),
+        Warnings = collector(),
+        {ok, Given} = internetdata_middleware:new(#{api_key => Key, on_warn => sink(Warnings)}),
+        Besides = logged(),
+        ok = logger:remove_handler(Handler),
+        ?assertMatch([{warning, _}], Logged),
+        ?assertMatch([_], seen(Warnings)),
+        ?assertEqual([], Besides),
+        internetdata_middleware:close(Default),
+        internetdata_middleware:close(Given)
+     end} || Key <- [undefined, false, nil, null, <<>>, "  "]].
+
 %%% ------------------------------------------------------------------- helpers
 
 log_to_self() ->

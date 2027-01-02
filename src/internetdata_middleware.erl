@@ -771,7 +771,8 @@ client(Options) ->
     %% `null' is a config file's unset key, which the client takes for a value.
     Carried = maps:filter(fun(Name, Value) -> {Name, Value} =/= {api_key, null} end,
                           maps:with([api_key, base_url], Options)),
-    try internetdata:new(maps:merge(Base, Carried)) of
+    %% `build/1', not `new/1': an unset key is warned of here, once, through `on_warn'.
+    try internetdata:build(maps:merge(Base, Carried)) of
         Client ->
             {ok, Client, true}
     catch

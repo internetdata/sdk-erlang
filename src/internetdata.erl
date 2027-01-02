@@ -16,7 +16,7 @@
 %% answer's `whois'. See {@link internetdata_result} for why.
 -module(internetdata).
 
--export([new/0, new/1, close/1]).
+-export([new/0, new/1, build/1, close/1]).
 -export([is_bogon/1, is_bogon/2]).
 -export([lookup/2, lookup/3, lookup_batch/2, lookup_batch/3, lookup_asn/2, lookup_asn/3,
          lookup_domain/2, lookup_domain/3]).
@@ -130,7 +130,8 @@ new() ->
 %% trimmed, so one read from a file with its newline works; one still holding a
 %% control character raises `{badarg, {api_key, control_character}}', naming the
 %% cause and not the key, and one that is no text raises `{badarg, {api_key,
-%% not_text}}', without it. The client holds the key as a fun, so printing a client,
+%% not_text}}', without it. An `api_key' that is given and reads as unset logs one
+%% warning through `logger'; leaving it out logs nothing. The client holds the key as a fun, so printing a client,
 %% or the crash report of a process that keeps one as its state, never shows it.
 %%
 %% `base_url' defaults to `https://api.internetdata.io', where every call but the
@@ -162,10 +163,28 @@ new() ->
 %% ends when the caller does, so build clients somewhere long lived and `close/1'
 %% them when you are done.
 -spec new(options()) -> client().
-new(Options) when not is_map(Options) ->
+new(Options) ->
+    Client = build(Options),
+    warn_unset_key(Options, Client),
+    Client.
+
+%% A key that was given and reads as none is a variable that never reached the
+%% deploy, and the client would work on with the basic fields alone. Leaving the
+%% option out is a choice, and says nothing.
+warn_unset_key(#{api_key := _}, #{api_key := undefined}) ->
+    logger:warning(<<"api_key is empty or unset, so no API key is sent and the answers hold the "
+                     "basic fields alone">>);
+warn_unset_key(_Options, _Client) ->
+    ok.
+
+%% @private
+%% `new/1' without its warning, for the middleware core, which warns of an unset
+%% key through its own `on_warn'.
+-spec build(options()) -> client().
+build(Options) when not is_map(Options) ->
     %% Without the value: a proplist holds the API key, which a `badmap' would print.
     erlang:error({badarg, {options, not_a_map}});
-new(Options) ->
+build(Options) ->
     TimeoutMs = maps:get(timeout_ms, Options, ?DEFAULT_TIMEOUT_MS),
     case valid_timeout(TimeoutMs) of
         true -> ok;
