@@ -147,7 +147,9 @@ new() ->
 %%
 %% An `@' anywhere past the host, a path's included, raises `{badarg, {base_url,
 %% at_sign_not_written_as_percent_40}}', with a transport of your own too: a password holding
-%% a raw `/', `?' or `#' ends the host early, and the API key would go to what is left. Write
+%% a raw `/', `?' or `#' ends the host early, and the API key would go to what is left. So does
+%% one in an `http' or `https' URL written without `//' (`http:user:password@host'), which
+%% names no host. Write
 %% such a password's characters, and a path's `@', percent-encoded (`%40' for `@').
 %%
 %% `timeout_ms' is milliseconds from 1 to 4294967295, or `infinity' for no bound,
@@ -1660,15 +1662,17 @@ base_url(Options) ->
         true -> erlang:error({badarg, {base_url, at_sign_not_written_as_percent_40}});
         false -> ok
     end,
+    %% Before the login is judged: one with a port of six digits does not parse,
+    %% which would read as a login the transport cannot send.
+    case maps:is_key(http, Options) orelse internetdata_http:port_fits(Url) of
+        true -> ok;
+        false -> erlang:error({badarg, {base_url, port_out_of_range}})
+    end,
     {Plain, Login, Sendable} = internetdata_http:split_login(Url),
-    {Bare, Kept} = case Sendable orelse maps:is_key(http, Options) of
+    case Sendable orelse maps:is_key(http, Options) of
         false -> erlang:error({badarg, {base_url, unsendable_login}});
         true when Login =:= undefined -> {Plain, undefined};
         true -> {Plain, internetdata_key:wrap(Login)}
-    end,
-    case maps:is_key(http, Options) orelse internetdata_http:port_fits(Bare) of
-        true -> {Bare, Kept};
-        false -> erlang:error({badarg, {base_url, port_out_of_range}})
     end.
 
 %% Refused here without the value: the `function_clause' or `badarg' of converting one that

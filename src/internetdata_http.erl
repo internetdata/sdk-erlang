@@ -423,12 +423,15 @@ apex(BaseUrl) ->
 %% Whether an `@' stands past a URL's host, in its path, query or fragment. A raw `/', `?' or
 %% `#' in a password ends the host there, so `https://alice:123/456@api.internetdata.io' names
 %% the host `alice', where the API key would go. No pattern tells that from a path's own `@'.
-%% A backslash is taken to end the host too, as a browser's parser reads it.
+%% A backslash is taken to end the host too, as a browser's parser reads it. An `http' or
+%% `https' URL with no `//' names no host at all, and a login in it would be read as a path and
+%% printed with the URL, so any `@' in one counts.
 -spec at_past_host(binary()) -> boolean().
 at_past_host(Url) ->
     %% The scheme and its slashes are taken in one piece, or `//user@host' read as a path.
     Pattern = "^(?>(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)?)[^/?#\\\\]*[/?#\\\\][^@]*@",
-    re:run(Url, Pattern, [{capture, none}]) =:= match.
+    re:run(Url, Pattern, [{capture, none}]) =:= match
+        orelse re:run(Url, "^https?:(?!//)[^@]*@", [caseless, {capture, none}]) =:= match.
 
 %% @doc Take the login (`user:password@') off a base URL, so a client keeps it apart from the URL
 %% it prints. `Sendable' says whether httpc can send it: with a login it cannot, such as one

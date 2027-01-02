@@ -299,3 +299,34 @@ head(Socket, Read) ->
         _ ->
             Read
     end.
+
+%% With no `//' the URL names no host, so its login parses as a path: the client built, and
+%% printing it showed the password.
+a_scheme_with_no_slashes_before_a_login_is_refused_without_the_url_test_() ->
+    Http = fun(_Request) -> {error, unused} end,
+    [{binary_to_list(Url), fun() ->
+        [begin
+             Raised = try internetdata:new(Options) of
+                          Built -> {built, Built}
+                      catch
+                          error:Reason:Stack -> {Reason, Stack}
+                      end,
+             ?assertMatch({{badarg, {base_url, at_sign_not_written_as_percent_40}}, _}, Raised),
+             Printed = unicode:characters_to_binary(io_lib:format("~0p", [Raised])),
+             [?assertEqual(nomatch, binary:match(Printed, Part)) || Part <- [<<"s3cret">>, <<"h.example">>]]
+         end || Options <- [#{base_url => Url}, #{base_url => Url, http => Http}]]
+     end} || Url <- [<<"http:user:s3cret@h.example">>, <<"https:user:s3cret@h.example">>,
+                     <<"HTTP:user:s3cret@h.example">>, <<"https:/user:s3cret@h.example">>,
+                     <<"http:\\\\user:s3cret@h.example">>, <<"http:s3cret@h.example">>]].
+
+a_login_in_a_whole_url_still_builds_test() ->
+    Client = internetdata:new(#{base_url => <<"http://user:s3cret@h.example">>, cache => false}),
+    ?assertMatch(#{base_url := <<"http://h.example">>}, Client).
+
+a_port_of_six_digits_beside_a_login_is_named_as_the_port_test_() ->
+    [{binary_to_list(Url), fun() ->
+        ?assertError({badarg, {base_url, port_out_of_range}}, internetdata:new(#{base_url => Url})),
+        ?assertMatch({error, {bad_option, base_url, port_out_of_range, _}},
+                     internetdata_middleware:new(#{base_url => Url, api_key => <<"k">>}))
+     end} || Url <- [<<"http://u:p@h.example:700000">>, <<"https://u:p@h.example:100000/v">>,
+                     <<"http://h.example:700000">>, <<"http://u:p@h.example:65536">>]].
