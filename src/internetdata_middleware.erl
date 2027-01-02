@@ -795,12 +795,12 @@ client(Options) ->
             {error, {bad_option, base_url, port_out_of_range, <<"base_url's port is past 65535">>}}
     end.
 
-%% A `client' or a `base_url' that is `undefined', `null' or `nil' is left out as if
-%% never written: each raised, at build or on every request. An unset `api_key' stays,
+%% A `client', a `base_url' or a `block_condition' that is `undefined', `null' or `nil' is
+%% left out as if never written: each raised, at build or on every request. An unset `api_key' stays,
 %% for `unset_key/3' to warn of.
 unset_dropped(Options) ->
     maps:filter(fun(Name, Value) ->
-                    not ((Name =:= client orelse Name =:= base_url)
+                    not ((Name =:= client orelse Name =:= base_url orelse Name =:= block_condition)
                          andalso (Value =:= undefined orelse Value =:= null orelse Value =:= nil))
                 end, Options).
 

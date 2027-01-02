@@ -295,6 +295,22 @@ corpus_refuses_a_condition_that_constrains_nothing_test_() ->
           internetdata_middleware:new(#{block_condition => Condition}))}
      || #{<<"name">> := Name, <<"condition">> := Condition} <- corpus(<<"invalidConditions">>)].
 
+%% An omitted condition, or one a config file or a framework left unset, refuses nobody.
+an_unset_block_condition_lets_everyone_through_test_() ->
+    [{atom_to_list(Unset), fun() ->
+        {Stub, Core} = serving(#{<<"is_vpn">> => true},
+                               #{ip_selector => fixed(?PUBLIC_IP), block_condition => Unset}),
+        ?assertNot(internetdata_middleware:blocking(Core)),
+        ?assertMatch({ok, #{blocked := false}}, internetdata_middleware:evaluate(Core, view(undefined, #{}))),
+        internetdata_stub:stop(Stub)
+     end} || Unset <- [undefined, null, nil]].
+
+an_abuse_contact_says_what_sort_it_is_test() ->
+    Abuse = #{<<"email">> => <<"abuse@example.com">>, <<"kind">> => <<"role">>},
+    Result = internetdata_result:from_wire((internetdata_stub:answer(?PUBLIC_IP))#{<<"abuse">> => Abuse}),
+    ?assertEqual(<<"role">>, maps:get(kind, maps:get(abuse, Result))),
+    ?assertEqual(<<>>, maps:get(kind, maps:get(abuse, internetdata_result:bogon(<<"10.0.0.1">>)))).
+
 %%% --------------------------------------------------- what a framework cannot
 
 enriches_without_blocking_when_no_condition_is_configured_test() ->

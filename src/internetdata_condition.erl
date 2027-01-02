@@ -24,7 +24,8 @@
 %% <<"socks5">>}}'. A member set to `false', `null' or `undefined' is ignored entirely
 %% - a condition states the positive signals you act on, so there is no way to
 %% write "block when this is false", which would otherwise read as blocking
-%% everybody.
+%% everybody. Such an alternative in an any-of list, and an empty map there, is
+%% ignored the same way.
 %%
 %% WRITE STRINGS AS BINARIES. An Erlang string is a list of codepoints, so
 %% `"nordvpn"' and an any-of of those numbers are the same term and no library
@@ -262,7 +263,10 @@ matches_value(Want, Got) when is_list(Want) ->
         %% A string written as a list rather than a binary, which is what a
         %% caller who typed "nordvpn" without the sigil produces.
         true -> matches_value(list_to_binary(Want), Got);
-        false -> lists:any(fun(Entry) -> matches_value(Entry, Got) end, Want)
+        %% An alternative that names nothing (`false', `null', `#{}') is ignored as a member
+        %% is: compared, `false' matched every flag that is off and `#{}' every object.
+        false -> lists:any(fun(Entry) -> constraint_count(Entry) > 0 andalso matches_value(Entry, Got) end,
+                           Want)
     end;
 matches_value(Want, Got) when is_binary(Want) ->
     %% Providers are lowercase slugs and countries uppercase codes on the wire, and
