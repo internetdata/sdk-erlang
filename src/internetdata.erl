@@ -505,7 +505,9 @@ database_metadata(Client, Id) ->
         {error, Error} -> {error, Error}
     end.
 
-%% @doc Every digest published for one dataset file.
+%% @doc Every digest published for one dataset file, always of the build your
+%% license gets now. A download checks the file it fetches by itself, against the
+%% digest sent with its link.
 %%
 %% The whole set, not one algorithm: which digests a dataset publishes is the
 %% API's choice rather than ours, and they arrive nested under `checksums'.
@@ -578,11 +580,15 @@ database_download_url(Client, Id, Format) ->
 -spec database_download_url(client(), binary() | string(), format(), download_url_options()) ->
     {ok, binary()} | {error, internetdata_error:error()}.
 database_download_url(Client, Id, Format, Options) ->
+    download_link(Client, Id, Format, Options, fun internetdata_http:get_redirect/4).
+
+%% The download endpoint's redirect, read by `Read': the link alone, or the link
+%% and the digest of the file it names.
+download_link(Client, Id, Format, Options, Read) ->
     case {format_name(Format), build_query(Options), check_timeout(Options)} of
         {{ok, Name}, {ok, Build}, ok} ->
             Query = [{<<"id">>, bin(Id)}, {<<"format">>, Name} | Build],
-            internetdata_http:get_redirect(bound(Client, Options), <<"/api/v2/database/download">>,
-                                           Query, maps:get(retries, Client));
+            Read(bound(Client, Options), <<"/api/v2/database/download">>, Query, maps:get(retries, Client));
         {{error, Error}, _, _} ->
             {error, Error};
         {_, {error, Error}, _} ->
@@ -594,10 +600,13 @@ database_download_url(Client, Id, Format, Options) ->
 %% @doc Download one dataset file to `Path', and answer how many bytes landed.
 %%
 %% The transfer is streamed, so nothing beyond a single chunk is ever held in
-%% memory whatever the dataset weighs. The bytes go to a neighboring `.part' file
-%% that is renamed only once the whole body has arrived: a transfer that dies
-%% halfway leaves neither a truncated file that reads as a complete dataset nor a
-%% `.part' for the next attempt to append to.
+%% memory whatever the dataset weighs. The bytes are checked against the SHA-256
+%% the API sends with the link, and go to a neighboring `.part' file of a name of
+%% its own, which replaces `Path' only once they match. A transfer that fails, or
+%% whose bytes do not match, leaves the file already at `Path' as it was and no
+%% `.part' behind. A mismatch is a `network' error, `retryable', and the file is
+%% not fetched again by itself. An answer with no readable digest is a
+%% `server_error' with status 302, and nothing is downloaded.
 %%
 %% The client's `timeout_ms' bounds the wait between chunks here rather than the
 %% whole transfer, because a deadline that suits a listing is the wrong one for a
@@ -616,8 +625,10 @@ database_download(Client, Id, Format, Path, Options) ->
     case check_transfer_options(Options) of
         ok ->
             Dest = bin(Path),
-            Partial = <<Dest/binary, ".part">>,
-            case file:open(Partial, [write, binary, raw]) of
+            %% A name of its own, so two downloads to one path never write one file.
+            Suffix = binary:encode_hex(crypto:strong_rand_bytes(6), lowercase),
+            Partial = <<Dest/binary, ".", Suffix/binary, ".part">>,
+            case file:open(Partial, [write, exclusive, binary, raw]) of
                 {ok, Fd} -> to_file(Client, Id, Format, Options, Dest, Partial, Fd);
                 {error, Reason} -> {error, io_error(Partial, Reason)}
             end;
@@ -632,7 +643,8 @@ database_download(Client, Id, Format, Path, Options) ->
 %% use {@link database_download/4} for anything you have not checked
 %% {@link database_metadata/2} for first. It transfers over exactly the same
 %% streamed path, so the bytes are the ones {@link database_download/4} would
-%% have written.
+%% have written, checked against the file's SHA-256 as it checks them: bytes that
+%% do not match are an error and are not returned.
 -spec database_download_bytes(client(), binary() | string(), format()) ->
     {ok, binary()} | {error, internetdata_error:error()}.
 database_download_bytes(Client, Id, Format) ->
@@ -866,7 +878,14 @@ to_file(Client, Id, Format, Options, Dest, Partial, Fd) ->
             {error, Reason} -> {error, message(Partial, Reason)}
         end
     end},
-    Transferred = transfer(Client, Id, Format, Options, Sink),
+    Transferred = try
+        transfer(Client, Id, Format, Options, Sink)
+    catch
+        Class:Raised:Stack ->
+            _ = file:close(Fd),
+            discard(Partial),
+            erlang:raise(Class, Raised, Stack)
+    end,
     Closed = file:close(Fd),
     case {Transferred, Closed} of
         {{ok, #{written := Written}}, ok} ->
@@ -885,10 +904,35 @@ to_file(Client, Id, Format, Options, Dest, Partial, Fd) ->
 %% presigned link authorizes itself, and forwarding the API key would hand it to
 %% a host with no business holding it.
 transfer(Client, Id, Format, Options, Sink) ->
-    case database_download_url(Client, Id, Format, Options) of
-        {ok, Url} -> internetdata_http:get_stream(Client, Url, Sink, maps:get(retries, Client));
+    case download_link(Client, Id, Format, Options, fun internetdata_http:get_file_redirect/4) of
+        {ok, {Url, Expected}} -> checked_stream(Client, Url, Expected, Sink);
         {error, Error} -> {error, Error}
     end.
+
+%% The stream into `Sink', hashed as it arrives, and an error unless the digest
+%% of what arrived is `Expected'.
+checked_stream(Client, Url, Expected, #{fold := Fold, acc := Acc}) ->
+    Hashed = #{acc => {crypto:hash_init(sha256), Acc}, fold => fun(Chunk, {Hash, Inner}) ->
+        case Fold(Chunk, Inner) of
+            {ok, Next} -> {ok, {crypto:hash_update(Hash, Chunk), Next}};
+            {error, Reason} -> {error, Reason}
+        end
+    end},
+    case internetdata_http:get_stream(Client, Url, Hashed, maps:get(retries, Client)) of
+        {ok, #{written := Written, acc := {Hash, Inner}}} ->
+            case binary:encode_hex(crypto:hash_final(Hash), lowercase) of
+                Expected -> {ok, #{written => Written, acc => Inner}};
+                Got -> {error, mismatch(Got, Expected)}
+            end;
+        {error, Error} ->
+            {error, Error}
+    end.
+
+%% Without the link, which is a credential for the file.
+mismatch(Got, Expected) ->
+    #{kind => network, retryable => true,
+      message => <<"the downloaded file's SHA-256 is ", Got/binary, ", not the ", Expected/binary,
+                   " the API sent for it">>}.
 
 rename(Partial, Dest, Written) ->
     case file:rename(Partial, Dest) of

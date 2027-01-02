@@ -221,7 +221,8 @@ respond(Socket, <<"/api/v2/database/download">>, Query, Options) ->
         Id ->
             Location = iolist_to_binary(io_lib:format("http://127.0.0.1:~b/~s",
                                                       [maps:get(port, Options), Id])),
-            send(Socket, 302, [{<<"location">>, Location}], <<>>)
+            Digest = binary:encode_hex(crypto:hash(sha256, payload()), lowercase),
+            send(Socket, 302, [{<<"location">>, Location}, {<<"x-internetdata-sha256">>, Digest}], <<>>)
     end;
 %% The lookups answer from what their path names: an address, the caller's, an
 %% AS or a domain, each in the shape every plan answers.

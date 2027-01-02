@@ -91,7 +91,7 @@ a_database_is_streamed_to_disk_and_matches_its_published_digest_test_() ->
         ?assertEqual({ok, Written}, file_size(Path)),
         %% The working file is gone, so nothing half-written can be mistaken for
         %% a database by whatever reads the directory next.
-        ?assertEqual(false, filelib:is_file(<<Path/binary, ".part">>)),
+        ?assertEqual([], filelib:wildcard(binary_to_list(Path) ++ "*.part")),
         {ok, Body} = file:read_file(Path),
 
         %% Unwrapped past the `checksums' envelope. Reading a top-level `sha256'

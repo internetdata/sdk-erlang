@@ -6,8 +6,8 @@
 %% than one chunk at a time.
 -module(internetdata_http).
 
--export([ensure_ready/0, httpc_fun/0, get_json/4, get_json/5, post_json/5, get_redirect/4, get_stream/4,
-         escape/1, conforms/2]).
+-export([ensure_ready/0, httpc_fun/0, get_json/4, get_json/5, post_json/5, get_redirect/4,
+         get_file_redirect/4, get_stream/4, escape/1, conforms/2]).
 -export([oauth_request/3, oauth_json_request/3, oauth/4, apex/1]).
 -export([split_login/1, base_url/1, without_login/1, port_fits/1, at_past_host/1]).
 %% The default transport, which a client names by module so a release upgrade keeps it working.
@@ -566,12 +566,42 @@ refusal(Body) ->
 -spec get_redirect(map(), binary(), [{binary(), binary()}], non_neg_integer()) ->
     {ok, binary()} | {error, internetdata_error:error()}.
 get_redirect(Client, Path, Query, Retries) ->
+    redirect(Client, Path, Query, Retries, fun(_Status, _Headers, Location) -> {ok, Location} end).
+
+%% @doc {@link get_redirect/4} for a caller that transfers the file: the link and
+%% the SHA-256 the redirect carries for it. One without a readable digest is as
+%% unreadable as one without a link, so nothing is fetched unchecked.
+-spec get_file_redirect(map(), binary(), [{binary(), binary()}], non_neg_integer()) ->
+    {ok, {binary(), binary()}} | {error, internetdata_error:error()}.
+get_file_redirect(Client, Path, Query, Retries) ->
+    redirect(Client, Path, Query, Retries, fun(Status, Headers, Location) ->
+        case lists:keyfind(<<"x-internetdata-sha256">>, 1, Headers) of
+            {_, Digest} ->
+                case is_sha256(Digest) of
+                    true -> {ok, {Location, Digest}};
+                    false -> {error, no_digest(Status)}
+                end;
+            false ->
+                {error, no_digest(Status)}
+        end
+    end).
+
+no_digest(Status) ->
+    unreadable(Status, <<"the API sent no SHA-256 for the file, so it was not downloaded">>).
+
+%% 64 lowercase hex characters.
+is_sha256(Digest) ->
+    byte_size(Digest) =:= 64
+        andalso lists:all(fun(C) -> (C >= $0 andalso C =< $9) orelse (C >= $a andalso C =< $f) end,
+                          binary_to_list(Digest)).
+
+redirect(Client, Path, Query, Retries, Read) ->
     with_retry(Client, api_request(Client, Path, Query), Retries, fun
         (#{status := Status, headers := Headers}) when Status >= 300, Status < 400 ->
             case lists:keyfind(<<"location">>, 1, Headers) of
                 {_, Location} when Location =/= <<>> ->
                     case whole_url(Location) of
-                        true -> {ok, Location};
+                        true -> Read(Status, Headers, Location);
                         %% Without the value, which may be a signed path.
                         false -> {error, unreadable(Status, <<"redirect's Location is no whole http(s) URL">>)}
                     end;

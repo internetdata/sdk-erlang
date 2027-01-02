@@ -279,13 +279,15 @@ maps:get(<<"csvgz">>, maps:get(size, Metadata)).    % bytes
 {ok, Written} = internetdata:database_download(Client, <<"bogon_ip_v1">>, csvgz, "bogon_ip.csv.gz").
 ```
 
-The bytes go to a neighboring `.part` file that is renamed only once the whole body has arrived, so a transfer that dies halfway leaves neither a truncated file that reads as a complete database nor a `.part` for the next attempt to append to.
+The library checks the file for you. The API sends the file's SHA-256 with the download link, and the bytes that arrive are hashed as they are written to a temporary file beside yours. That file replaces yours only once the two match. A mismatch is a `network` error, and a transfer that fails in any way leaves your old file as it was and no partial file behind.
 
 For a small database you can take the bytes directly. This holds the whole file in memory, and the published catalog runs from a few hundred bytes to several gigabytes, so check `size` first for anything you have not measured:
 
 ```erlang
 {ok, Bytes} = internetdata:database_download_bytes(Client, <<"bogon_ip_v1">>, csvgz).
 ```
+
+The bytes are checked the same way, and ones that don't match are an error, not a value.
 
 `database_download_url/3` hands back the link instead of the bytes, so you can transfer it however you like. The API answers a redirect straight to object storage and the returned URL carries **no credential of yours**, so it is safe to pass to another process, another machine, or `curl`:
 
@@ -304,14 +306,16 @@ Each of the three downloads the build that is live unless you name one, through 
 
 A build is kept 7 days. Past that the call answers `bad_request` with the message `<<"BUILD_GONE">>`, and downloading without `build` fetches the live one. `database_download_url/4` takes `timeout_ms` beside it; a transfer refuses one as `bad_request`.
 
-### Verifying a download
+### Checksums
+
+The downloads above check themselves. `database_checksums/3` is for a file you transfer some other way, from the link `database_download_url/3` returns. It gives the digests of the build that is live now:
 
 ```erlang
 {ok, Checksums} = internetdata:database_checksums(Client, <<"bogon_ip_v1">>, csvgz),
 maps:get(sha256, Checksums).
 ```
 
-Read the checksums after the transfer rather than before it: a build published in between then shows up as a mismatch instead of passing against the digest of a file you no longer have.
+A new build can go live between your transfer and this call, which then shows as a mismatch. It does not describe a build you named with `build`.
 
 ### Download history
 

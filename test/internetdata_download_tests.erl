@@ -24,7 +24,7 @@ a_dataset_is_streamed_to_disk_whole_test_() ->
         ?assertEqual({ok, Payload}, file:read_file(Path)),
         %% The bytes are in the file the caller named, and the working file it was
         %% assembled in is gone.
-        ?assertEqual(false, filelib:is_file(<<Path/binary, ".part">>)),
+        ?assertEqual([], partials(Path)),
         done(Origin, Path)
     end}.
 
@@ -108,7 +108,7 @@ a_truncated_transfer_fails_and_leaves_nothing_behind_test_() ->
         {error, #{message := Message}} = Result,
         ?assertNotEqual(nomatch, binary:match(Message, <<"the transfer failed after">>)),
         ?assertEqual(false, filelib:is_file(Path)),
-        ?assertEqual(false, filelib:is_file(<<Path/binary, ".part">>)),
+        ?assertEqual([], partials(Path)),
         %% Retries are 3 on this client, and none was spent: once bytes have
         %% reached the sink a second attempt would append a second copy of the
         %% body behind them.
@@ -127,7 +127,7 @@ a_refused_link_leaves_no_partial_file_test_() ->
         {error, #{message := Message}} = Result,
         ?assertNotEqual(nomatch, binary:match(Message, <<"object storage refused">>)),
         ?assertEqual(false, filelib:is_file(Path)),
-        ?assertEqual(false, filelib:is_file(<<Path/binary, ".part">>)),
+        ?assertEqual([], partials(Path)),
         done(Origin, Path)
     end}.
 
@@ -146,7 +146,7 @@ an_unlicensed_dataset_is_refused_once_carrying_the_api_rc_test_() ->
         %% Retries are 3 on this client. A 4xx is a client error, so trying again
         %% cannot change the answer and must not be attempted.
         ?assertEqual(1, internetdata_origin:hits(Origin, ?DOWNLOAD_PATH)),
-        ?assertEqual(false, filelib:is_file(<<Path/binary, ".part">>)),
+        ?assertEqual([], partials(Path)),
         done(Origin, Path)
     end}.
 
@@ -244,6 +244,7 @@ a_link_with_a_port_past_65535_ends_at_once_test_() ->
             {ok, Socket} = gen_tcp:accept(Listener),
             {ok, _} = gen_tcp:recv(Socket, 0, 5000),
             ok = gen_tcp:send(Socket, "HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:70000/f?signature=s3cret"
+                                      "\r\nx-internetdata-sha256: " ++ lists:duplicate(64, $a) ++
                                       "\r\nconnection: close\r\ncontent-length: 0\r\n\r\n")
         end),
         Client = internetdata:new(#{base_url => "http://127.0.0.1:" ++ integer_to_list(Port),
@@ -259,7 +260,7 @@ a_link_with_a_port_past_65535_ends_at_once_test_() ->
                                    message => <<"the URL's port is past 65535">>}}, Got),
             ?assert(Took < 5000),
             ?assertEqual(none, receive {logged, _, Line} -> Line after 500 -> none end),
-            ?assertEqual(false, filelib:is_file(<<Path/binary, ".part">>))
+            ?assertEqual([], partials(Path))
         after
             logger:remove_handler(Handler),
             gen_tcp:close(Listener),
@@ -277,8 +278,11 @@ done(Origin, Path) ->
     internetdata_origin:stop(Origin),
     case Path of
         undefined -> ok;
-        _ -> _ = file:delete(Path), _ = file:delete(<<Path/binary, ".part">>), ok
+        _ -> _ = file:delete(Path), ok
     end.
+
+partials(Path) ->
+    filelib:wildcard(binary_to_list(Path) ++ "*.part").
 
 path_of(Url) ->
     #{path := Path} = uri_string:parse(Url),
