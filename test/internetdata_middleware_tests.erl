@@ -305,6 +305,16 @@ an_unset_block_condition_lets_everyone_through_test_() ->
         internetdata_stub:stop(Stub)
      end} || Unset <- [undefined, null, nil]].
 
+a_condition_that_is_null_says_it_blocks_nothing_test_() ->
+    [{atom_to_list(Unset), fun() ->
+        Warnings = collector(),
+        {Stub, Core} = serving(#{}, #{block_condition => Unset, on_warn => sink(Warnings)}),
+        ?assertMatch([<<"block_condition is ", _/binary>>],
+                     [W || W <- seen(Warnings), binary:match(W, <<"block_condition">>) =/= nomatch]),
+        ?assertNot(internetdata_middleware:blocking(Core)),
+        internetdata_stub:stop(Stub)
+     end} || Unset <- [null, nil]].
+
 an_abuse_contact_says_what_sort_it_is_test() ->
     Abuse = #{<<"email">> => <<"abuse@example.com">>, <<"kind">> => <<"role">>},
     Result = internetdata_result:from_wire((internetdata_stub:answer(?PUBLIC_IP))#{<<"abuse">> => Abuse}),

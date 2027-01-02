@@ -161,7 +161,7 @@ new(Options, _Known) when not is_map(Options) ->
 new(Options0, Known) ->
     Options = unset_dropped(Options0),
     case bad_option(Options) of
-        ok -> warn_no_key(Options0, build(Options, Known));
+        ok -> warn_unset_condition(Options0, warn_no_key(Options0, build(Options, Known)));
         {Name, Value, Message} -> {error, {bad_option, Name, Value, Message}}
     end.
 
@@ -794,6 +794,15 @@ client(Options) ->
         error:{badarg, {base_url, port_out_of_range}} ->
             {error, {bad_option, base_url, port_out_of_range, <<"base_url's port is past 65535">>}}
     end.
+
+%% A rule looked up in a config and not found would otherwise refuse nobody without a word.
+warn_unset_condition(#{block_condition := Unset}, {ok, #{on_warn := OnWarn}} = Built)
+  when Unset =:= null; Unset =:= nil ->
+    _ = OnWarn(<<"block_condition is ", (atom_to_binary(Unset))/binary, ", so nothing is blocked; leave it "
+                 "out if that is what you want">>),
+    Built;
+warn_unset_condition(_Options, Built) ->
+    Built.
 
 %% A `client', a `base_url' or a `block_condition' that is `undefined', `null' or `nil' is
 %% left out as if never written: each raised, at build or on every request. An unset `api_key' stays,
