@@ -276,7 +276,10 @@
     country => binary(),
     network => binary(),
     validated => boolean(),
-    unvalidated_since => binary()
+    unvalidated_since => binary(),
+    %% What sort of contact it is (`role', `person', `irt', `registry' or empty).
+    %% The values are open, so read one you don't know as it is.
+    kind => binary()
 }.
 -type whois() :: #{
     id := binary(),
@@ -511,7 +514,7 @@ bogon(Ip) ->
                       <<"postal_code">>, <<"geoname_id">>, <<"dma_code">>, <<"last_changed">>]),
     Asn = blank([<<"name">>, <<"domain">>, <<"type">>, <<"prefix">>, <<"country">>, <<"rpki_status">>]),
     Abuse = blank([<<"email">>, <<"name">>, <<"phone">>, <<"address">>, <<"country">>, <<"network">>,
-                   <<"unvalidated_since">>]),
+                   <<"unvalidated_since">>, <<"kind">>]),
     Whois = blank([<<"id">>, <<"name">>, <<"org">>, <<"country">>, <<"status">>, <<"source">>, <<"domain">>,
                    <<"abuse_email">>]),
     Wire = (maps:merge(maps:from_keys(Flags, false), maps:from_keys(Details, #{})))#{
@@ -820,6 +823,7 @@ key(abuse, <<"country">>) -> country;
 key(abuse, <<"network">>) -> network;
 key(abuse, <<"validated">>) -> validated;
 key(abuse, <<"unvalidated_since">>) -> unvalidated_since;
+key(abuse, <<"kind">>) -> kind;
 key(whois, <<"id">>) -> id;
 key(whois, <<"name">>) -> name;
 key(whois, <<"org">>) -> org;
