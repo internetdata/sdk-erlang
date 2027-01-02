@@ -277,8 +277,8 @@ lookup(Client, Ip) ->
 %% from the address's plain answer and from another agent's. A bogon is still
 %% answered locally, with no `user_agent'.
 %%
-%% <b>A spent quota is an error.</b> A lookup past a spent quota, the organization's
-%% or with no key the address's own, is refused with a 429, here
+%% <b>A spent quota is an error.</b> A lookup past a spent quota is refused with a
+%% 429, here
 %% `{error, #{kind := quota_exceeded}}', never retried: it lasts until the quota
 %% resets. An answer whose `cap_reached' is true (none is today)
 %% is `{error, #{kind := quota_exceeded, retryable := false, status := 200,
