@@ -2,6 +2,20 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 1.6.1 are described by their release commits.
 
+## 2.12.0 - 2027-01-02
+
+### Features
+
+- Check a download against its SHA-256 before it replaces your file ([`4bc2610`](https://github.com/internetdata/sdk-erlang/commit/4bc26107a3ab9aafe6373a0ca8b311960f8fc7d7))
+- Warn once when the API key you pass is empty or unset ([`ac39449`](https://github.com/internetdata/sdk-erlang/commit/ac3944943fb833611402f362957ebc8954020f5e))
+- Read abuse.kind, from the published spec of 2027-01-01 ([`3f0c0cb`](https://github.com/internetdata/sdk-erlang/commit/3f0c0cb239f41fa252edb7fc6221892963d14402))
+
+### Fixes
+
+- Middleware: ignore an alternative that names nothing in a condition's list ([`dd909f6`](https://github.com/internetdata/sdk-erlang/commit/dd909f62470964843657d7276938fa3a62f059d5))
+- Refuse a base URL written without //, which printed its password ([`a9ec105`](https://github.com/internetdata/sdk-erlang/commit/a9ec105ea7e9d7794f513f751a2ee7c966cc8181))
+- Middleware: recognize more crawlers ([`84e0b1a`](https://github.com/internetdata/sdk-erlang/commit/84e0b1a3e5bd9c42d0b1726fb0bf56486a472fdb))
+
 ## 2.11.2 - 2026-12-30
 
 ### Fixes
