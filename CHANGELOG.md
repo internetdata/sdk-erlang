@@ -12,6 +12,7 @@ What each release changed for you, newest first. Each line is a commit's summary
 
 ### Fixes
 
+- Middleware: say so when block_condition is null and nothing is blocked ([`b337547`](https://github.com/internetdata/sdk-erlang/commit/b3375478a857347d26e6ff359259282c9ec8682b))
 - Middleware: ignore an alternative that names nothing in a condition's list ([`dd909f6`](https://github.com/internetdata/sdk-erlang/commit/dd909f62470964843657d7276938fa3a62f059d5))
 - Refuse a base URL written without //, which printed its password ([`a9ec105`](https://github.com/internetdata/sdk-erlang/commit/a9ec105ea7e9d7794f513f751a2ee7c966cc8181))
 - Middleware: recognize more crawlers ([`84e0b1a`](https://github.com/internetdata/sdk-erlang/commit/84e0b1a3e5bd9c42d0b1726fb0bf56486a472fdb))
