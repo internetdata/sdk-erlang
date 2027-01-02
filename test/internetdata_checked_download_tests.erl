@@ -58,6 +58,39 @@ downloads_to_one_path_at_once_all_end_with_a_whole_file_test_() ->
         end)
     end}.
 
+a_caller_killed_in_the_middle_leaves_no_partial_file_test() ->
+    Path = scratch(),
+    ok = file:write_file(Path, <<"old">>),
+    Self = self(),
+    Http = fun(#{sink := _}) -> Self ! transferring, timer:sleep(infinity);
+              (_Link) ->
+                   {ok, #{status => 302, body => <<>>,
+                          headers => [{<<"location">>, <<"https://storage.example/f">>},
+                                      {<<"x-internetdata-sha256">>, binary:copy(<<"a">>, 64)}]}}
+           end,
+    Client = internetdata:new(#{api_key => ?KEY, http => Http, cache => false}),
+    {Pid, Monitor} = spawn_monitor(fun() -> internetdata:database_download(Client, <<"dataset">>, csvgz, Path) end),
+    receive transferring -> ok after 5000 -> erlang:error(no_transfer) end,
+    ?assertMatch([_], partials(Path)),
+    exit(Pid, kill),
+    receive {'DOWN', Monitor, process, Pid, killed} -> ok end,
+    ?assertEqual([], gone(Path, 500)),
+    ?assertEqual({ok, <<"old">>}, file:read_file(Path)),
+    ok = file:delete(Path).
+
+a_destination_with_a_long_name_still_downloads_test_() ->
+    {timeout, 30, fun() ->
+        Case = named(<<"digest-matches">>),
+        with_origin(Case, fun(Client, _Counts) ->
+            Long = binary:copy(<<"n">>, 250),
+            Path = <<(list_to_binary(os:getenv("TMPDIR", "/tmp")))/binary, "/", Long/binary>>,
+            Got = internetdata:database_download(Client, <<"dataset">>, csvgz, Path),
+            ?assertEqual({ok, byte_size(maps:get(<<"body">>, Case))}, Got),
+            ?assertEqual({ok, maps:get(<<"body">>, Case)}, file:read_file(Path)),
+            ok = file:delete(Path)
+        end)
+    end}.
+
 a_transport_that_raises_leaves_no_partial_file_test() ->
     Path = scratch(),
     ok = file:write_file(Path, <<"old">>),
@@ -189,6 +222,13 @@ cases() ->
 named(Name) ->
     [Case] = [C || #{<<"name">> := N} = C <- cases(), N =:= Name],
     Case.
+
+%% The partial files still there once the watcher has had its turn.
+gone(Path, Tries) ->
+    case partials(Path) of
+        [_ | _] when Tries > 0 -> timer:sleep(10), gone(Path, Tries - 1);
+        Left -> Left
+    end.
 
 partials(Path) ->
     filelib:wildcard(binary_to_list(Path) ++ "*.part").

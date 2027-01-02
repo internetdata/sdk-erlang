@@ -279,7 +279,7 @@ maps:get(<<"csvgz">>, maps:get(size, Metadata)).    % bytes
 {ok, Written} = internetdata:database_download(Client, <<"bogon_ip_v1">>, csvgz, "bogon_ip.csv.gz").
 ```
 
-The library checks the file for you. The API sends the file's SHA-256 with the download link, and the bytes that arrive are hashed as they are written to a temporary file beside yours. That file replaces yours only once the two match. A mismatch is a `network` error, and a transfer that fails in any way leaves your old file as it was and no partial file behind.
+The library checks the file for you. The API sends the file's SHA-256 with the download link, and the bytes that arrive are hashed as they are written to a temporary file beside yours. That file replaces yours only once the two match. A mismatch is a `network` error, and a transfer that fails leaves your old file as it was and removes the temporary one. Only a VM stopped in the middle of a download can leave a `.part` file.
 
 For a small database you can take the bytes directly. This holds the whole file in memory, and the published catalog runs from a few hundred bytes to several gigabytes, so check `size` first for anything you have not measured:
 

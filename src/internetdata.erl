@@ -625,7 +625,7 @@ download_link(Client, Id, Format, Options, Read) ->
 %% the API sends with the link, and go to a neighboring `.part' file of a name of
 %% its own, which replaces `Path' only once they match. A transfer that fails, or
 %% whose bytes do not match, leaves the file already at `Path' as it was and no
-%% `.part' behind. A mismatch is a `network' error, `retryable', and the file is
+%% `.part' behind; only a VM stopped in the middle of one can leave its `.part'. A mismatch is a `network' error, `retryable', and the file is
 %% not fetched again by itself. An answer with no readable digest is a
 %% `server_error' with status 302, and nothing is downloaded.
 %%
@@ -646,12 +646,15 @@ database_download(Client, Id, Format, Path, Options) ->
     case check_transfer_options(Options) of
         ok ->
             Dest = bin(Path),
-            %% A name of its own, so two downloads to one path never write one file.
-            Suffix = binary:encode_hex(crypto:strong_rand_bytes(6), lowercase),
-            Partial = <<Dest/binary, ".", Suffix/binary, ".part">>,
-            case file:open(Partial, [write, exclusive, binary, raw]) of
-                {ok, Fd} -> to_file(Client, Id, Format, Options, Dest, Partial, Fd);
-                {error, Reason} -> {error, io_error(Partial, Reason)}
+            Partial = partial(Dest),
+            Watcher = watch(Partial),
+            try
+                case file:open(Partial, [write, exclusive, binary, raw]) of
+                    {ok, Fd} -> to_file(Client, Id, Format, Options, Dest, Partial, Fd);
+                    {error, Reason} -> {error, io_error(Partial, Reason)}
+                end
+            after
+                Watcher ! done
             end;
         {error, Error} ->
             {error, Error}
@@ -920,6 +923,27 @@ to_file(Client, Id, Format, Options, Dest, Partial, Fd) ->
             discard(Partial),
             {error, Error}
     end.
+
+%% A name of its own beside the destination, so two downloads to one path never write one file.
+%% A destination whose own name leaves no room for the suffix lends none of it.
+partial(Dest) ->
+    Suffix = binary:encode_hex(crypto:strong_rand_bytes(6), lowercase),
+    case byte_size(filename:basename(Dest)) > 200 of
+        true -> filename:join(filename:dirname(Dest), <<"download.", Suffix/binary, ".part">>);
+        false -> <<Dest/binary, ".", Suffix/binary, ".part">>
+    end.
+
+%% Removes the temporary file when the caller is killed, which no `catch' sees: each attempt has a
+%% name of its own, so no later one would write over it.
+watch(Partial) ->
+    Caller = self(),
+    spawn(fun() ->
+        Monitor = erlang:monitor(process, Caller),
+        receive
+            done -> ok;
+            {'DOWN', Monitor, process, Caller, _Reason} -> discard(Partial)
+        end
+    end).
 
 %% The 302 is followed as a SECOND request that carries no credential: the
 %% presigned link authorizes itself, and forwarding the API key would hand it to
